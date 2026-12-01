@@ -40,20 +40,6 @@ function applyContent() {
   setTxt('heroCardTitle', c.hero_card_title);
   setTxt('heroCardPrice', c.hero_card_price);
 
-  // Lookbook
-  setImg('lookbookBigImg', c.lookbook_big_img);
-  setTxt('lookbookBigTag', c.lookbook_big_tag);
-  setTxt('lookbookBigTitle', c.lookbook_big_title);
-  setTxt('lookbookBigSub', c.lookbook_big_sub);
-
-  setImg('lookbookS1Img', c.lookbook_s1_img);
-  setTxt('lookbookS1Tag', c.lookbook_s1_tag);
-  setTxt('lookbookS1Title', c.lookbook_s1_title);
-
-  setImg('lookbookS2Img', c.lookbook_s2_img);
-  setTxt('lookbookS2Tag', c.lookbook_s2_tag);
-  setTxt('lookbookS2Title', c.lookbook_s2_title);
-
   // Story
   setImg('storyImg', c.story_img);
 
