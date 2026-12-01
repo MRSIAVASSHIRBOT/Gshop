@@ -1359,8 +1359,6 @@ async function loadSettingsPanel() {
       { key: 'shipping_tehran', label: 'هزینه ارسال (تهران/البرز/قم)', type: 'number', placeholder: '35000' },
       { key: 'shipping_middle', label: 'هزینه ارسال (استان‌های میانی)', type: 'number', placeholder: '45000' },
       { key: 'shipping_other', label: 'هزینه ارسال (سایر استان‌ها)', type: 'number', placeholder: '55000' },
-      { key: 'countdown_end', label: 'تاریخ پایان شمارش معکوس', type: 'text', placeholder: '2026-12-31T23:59:59' },
-      { key: 'countdown_label', label: 'متن شمارش معکوس', type: 'text' },
       { key: 'ticker_items', label: 'آیتم‌های تیکر (JSON array)', type: 'textarea', placeholder: '["متن ۱","متن ۲"]' },
     ];
 
