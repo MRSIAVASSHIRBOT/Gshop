@@ -56,14 +56,14 @@ test("hero section and its promotional imagery are removed",()=>{
   assert.doesNotMatch(read("../content.js"),/heroImg[12]|heroCardTitle|heroCardPrice/);
 });
 test("static imagery reserves layout space, decodes asynchronously and loads lazily",()=>{
-  const images=[...html.matchAll(/<img\\b[^>]*>/g)].map(match=>match[0]);
+  const images=[...html.matchAll(/<img\b[^>]*>/g)].map(match=>match[0]);
   assert.ok(images.length >= 8, "expected story, social and trust imagery");
   for (const image of images) {
-    assert.match(image, /\\bwidth="\\d+"/, "image width must reserve layout space");
-    assert.match(image, /\\bheight="\\d+"/, "image height must reserve layout space");
-    assert.match(image, /\\bdecoding="async"/, "images should decode asynchronously");
-    assert.match(image, /\\bloading="lazy"/, "static images should load lazily");
-    assert.doesNotMatch(image, /\\bloading="eager"|fetchpriority="high"/);
+    assert.match(image, /\bwidth="\d+"/, "image width must reserve layout space");
+    assert.match(image, /\bheight="\d+"/, "image height must reserve layout space");
+    assert.match(image, /\bdecoding="async"/, "images should decode asynchronously");
+    assert.match(image, /\bloading="lazy"/, "static images should load lazily");
+    assert.doesNotMatch(image, /\bloading="eager"|fetchpriority="high"/);
   }
 });
 test("critical application scripts remain deferred",()=>{
