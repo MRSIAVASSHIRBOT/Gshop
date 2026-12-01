@@ -457,12 +457,7 @@ function applySettings() {
   }
 
   const setters = [
-    ['#heroLead',        'hero_lead',        true ],
-    ['#heroTag',         'hero_tag',         false],
-    ['#heroLine1',       'hero_line1',       false],
-    ['#heroLine2',       'hero_line2',       false],
     ['#footerDesc',      'footer_desc',      false],
-    ['#countdownLabel',  'countdown_label',  true ],
   ];
   setters.forEach(([sel, key, isHTML]) => {
     if (!s[key]) return;
@@ -501,10 +496,6 @@ function applySettings() {
     } catch {}
   }
 
-  if (s.countdown_end) {
-    const t = new Date(s.countdown_end).getTime();
-    if (!isNaN(t)) safeStore(K.COUNTDOWN_TARGET, String(t));
-  }
 }
 
 /* ---------- Stock Helpers ---------- */
@@ -2010,40 +2001,6 @@ async function trackOrder() {
   }
 }
 
-/* ---------- Countdown ---------- */
-let countdownInterval = null;
-
-function initCountdown() {
-  if (countdownInterval) clearInterval(countdownInterval);
-
-  const defaultTarget = new Date();
-  defaultTarget.setDate(defaultTarget.getDate() + 3);
-  defaultTarget.setHours(23, 59, 59, 0);
-
-  const stored = safeGet(K.COUNTDOWN_TARGET, null);
-  const storedDate = stored ? new Date(Number(stored)) : null;
-  const validStored = storedDate && !isNaN(storedDate) && storedDate > new Date();
-
-  if (!validStored) safeStore(K.COUNTDOWN_TARGET, String(defaultTarget.getTime()));
-  const target = validStored ? storedDate : defaultTarget;
-
-  function tick() {
-    const diff = target - new Date();
-    if (diff <= 0) {
-      ['cdD','cdH','cdM','cdS'].forEach(id => { const el = $('#' + id); if (el) el.textContent = '۰۰'; });
-      return;
-    }
-    const d = Math.floor(diff / 86400000);
-    const h = Math.floor((diff % 86400000) / 3600000);
-    const m = Math.floor((diff % 3600000) / 60000);
-    const s = Math.floor((diff % 60000) / 1000);
-    const set = (id, v) => { const el = $('#' + id); if (el) el.textContent = nf(String(v).padStart(2, '0')); };
-    set('cdD', d); set('cdH', h); set('cdM', m); set('cdS', s);
-  }
-  tick();
-  countdownInterval = setInterval(tick, 1000);
-}
-
 /* ---------- FAQ ---------- */
 function initFAQ() {
   const list = $('#faqList');
@@ -2279,7 +2236,6 @@ function bindGlobal() {
     initSearchSuggest();
     // Independent storefront requests run together to reduce the critical startup waterfall.
     await Promise.all([loadContent(), loadSettings(), loadProducts()]);
-    initCountdown();   // settings are ready before the countdown starts
 
     const params = new URLSearchParams(location.search);
     const pid = params.get('id');
