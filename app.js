@@ -638,7 +638,6 @@ function productCardHTML(p) {
         <button class="pcard__compare ${isCompared ? 'on' : ''}" data-compare="${p.id}" title="افزودن به مقایسه" aria-label="افزودن به مقایسه" aria-pressed="${isCompared}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>
         </button>
-        
       </div>
       <div class="pcard__info">
         ${categoryLabel ? `<div class="pcard__category">${esc(categoryLabel)}</div>` : ''}
