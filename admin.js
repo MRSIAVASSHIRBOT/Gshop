@@ -1261,9 +1261,6 @@ async function loadContentPanel() {
         <div class="np-section"><div class="np-label">🖼️ Hero (بالای صفحه)</div>
           <div class="np-grid">${imgField('hero_img_1', 'عکس اصلی')}${imgField('hero_img_2', 'عکس پشتی')}${txtField('hero_card_title', 'عنوان روی عکس', 'تیشرت BAD BOY')}${txtField('hero_card_price', 'قیمت روی عکس', '۹۶۰,۰۰۰')}</div>
         </div>
-        <div class="np-section"><div class="np-label">📖 Lookbook (لوک‌بوک)</div>
-          <div class="np-grid">${imgField('lookbook_big_img', 'عکس بزرگ')}${txtField('lookbook_big_tag', 'تگ بزرگ', 'مجموعه اصلی')}${txtField('lookbook_big_title', 'عنوان بزرگ', 'STREET ESSENTIALS')}${txtField('lookbook_big_sub', 'زیرنویس بزرگ', 'پایه‌های استایل...')}${imgField('lookbook_s1_img', 'عکس کوچک ۱')}${txtField('lookbook_s1_tag', 'تگ کوچک ۱', 'جدید')}${txtField('lookbook_s1_title', 'عنوان کوچک ۱', 'BLACK SERIES')}${imgField('lookbook_s2_img', 'عکس کوچک ۲')}${txtField('lookbook_s2_tag', 'تگ کوچک ۲', 'محدود')}${txtField('lookbook_s2_title', 'عنوان کوچک ۲', 'LIMITED DROP')}</div>
-        </div>
         <div class="np-section"><div class="np-label">📖 Story (درباره ما)</div>
           <div class="np-grid">${imgField('story_img', 'عکس درباره ما')}</div>
         </div>
