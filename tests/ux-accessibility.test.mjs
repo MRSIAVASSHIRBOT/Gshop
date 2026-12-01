@@ -49,22 +49,21 @@ test("cart and checkout have dedicated small-screen ergonomics",()=>{
 });
 
 
-test("static imagery reserves layout space and decodes asynchronously",()=>{
+test("hero section and its promotional imagery are removed",()=>{
+  assert.doesNotMatch(html,/<section class="hero">|heroImg[12]|hero__/);
+  assert.doesNotMatch(app,/heroLead|heroTag|heroLine[12]|initCountdown|cdD|cdH|cdM|cdS/);
+  assert.doesNotMatch(admin,/hero_tag|hero_line[12]|hero_lead|hero_img_[12]|Hero/);
+  assert.doesNotMatch(read("../content.js"),/heroImg[12]|heroCardTitle|heroCardPrice/);
+});
+test("static imagery reserves layout space, decodes asynchronously and loads lazily",()=>{
   const images=[...html.matchAll(/<img\b[^>]*>/g)].map(match=>match[0]);
-  assert.ok(images.length >= 10, "expected hero, story, social and trust imagery");
+  assert.ok(images.length >= 8, "expected story, social and trust imagery");
   for (const image of images) {
     assert.match(image, /\bwidth="\d+"/, "image width must reserve layout space");
     assert.match(image, /\bheight="\d+"/, "image height must reserve layout space");
     assert.match(image, /\bdecoding="async"/, "images should decode asynchronously");
-  }
-  const eager=images.filter(image=>/\bloading="eager"/.test(image));
-  assert.equal(eager.length, 1, "only the primary hero image should load eagerly");
-  assert.match(eager[0], /fetchpriority="high"/);
-});
-test("below-the-fold static imagery is lazy-loaded",()=>{
-  const images=[...html.matchAll(/<img\b[^>]*>/g)].map(match=>match[0]);
-  for (const image of images.filter(image=>!image.includes('id="heroImg1"'))) {
-    assert.match(image, /\bloading="lazy"/);
+    assert.match(image, /\bloading="lazy"/, "static images should load lazily");
+    assert.doesNotMatch(image, /\bloading="eager"|fetchpriority="high"/);
   }
 });
 test("critical application scripts remain deferred",()=>{
@@ -111,4 +110,10 @@ test("catalog uses lighter product-card rendering and a wider desktop grid",()=>
   assert.match(experience,/\.pcard__img img\{transition:none!important\}/);
   assert.match(experience,/\.grid\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:24px\}/);
   assert.match(experience,/@media\(max-width:900px\)\{\.grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
+});
+
+test("catalog filter toolbar is compact and uses a translucent glass surface",()=>{
+  assert.match(experience,/\.sec \.toolbar\{[\s\S]*?backdrop-filter:blur\(18px\)/);
+  assert.match(experience,/\.sec \.toolbar input\[type="text"\][\s\S]*?min-height:38px/);
+  assert.match(experience,/\.sec \.toolbar \.chip\{[\s\S]*?min-height:36px/);
 });

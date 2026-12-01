@@ -1258,9 +1258,6 @@ async function loadContentPanel() {
       <div style="max-width:1000px;margin:0 auto"><div class="prod-admin" style="padding:24px;margin-bottom:20px">
         <h3 style="font-size:18px;font-weight:700;margin-bottom:6px">🎨 محتوای صفحه اصلی</h3>
         <p style="color:var(--dim);font-size:13px;margin-bottom:20px">اینجا می‌تونی همه عکس‌ها و متن‌های صفحه اصلی رو تغییر بدی.</p>
-        <div class="np-section"><div class="np-label">🖼️ Hero (بالای صفحه)</div>
-          <div class="np-grid">${imgField('hero_img_1', 'عکس اصلی')}${imgField('hero_img_2', 'عکس پشتی')}${txtField('hero_card_title', 'عنوان روی عکس', 'تیشرت BAD BOY')}${txtField('hero_card_price', 'قیمت روی عکس', '۹۶۰,۰۰۰')}</div>
-        </div>
         <div class="np-section"><div class="np-label">📖 Story (درباره ما)</div>
           <div class="np-grid">${imgField('story_img', 'عکس درباره ما')}</div>
         </div>
@@ -1352,10 +1349,6 @@ async function loadSettingsPanel() {
     const fields = [
       { key: 'brand_name', label: 'اسم برند', type: 'text', placeholder: 'G_SHOP' },
       { key: 'brand_tagline', label: 'شعار برند', type: 'text', placeholder: 'پوشاک اسپرت' },
-      { key: 'hero_tag', label: 'تگ هیرو', type: 'text', placeholder: '● کالکشن ۲۰۲۶' },
-      { key: 'hero_line1', label: 'خط اول عنوان', type: 'text', placeholder: 'G_' },
-      { key: 'hero_line2', label: 'خط دوم عنوان', type: 'text', placeholder: 'SHOP' },
-      { key: 'hero_lead', label: 'متن هیرو (HTML مجاز)', type: 'textarea' },
       { key: 'footer_desc', label: 'توضیح فوتر', type: 'textarea' },
       { key: 'phone', label: 'شماره تماس', type: 'tel', placeholder: '09120507960' },
       { key: 'telegram', label: 'آیدی تلگرام (بدون @)', type: 'text', placeholder: 'Alisdt98' },
@@ -1366,8 +1359,6 @@ async function loadSettingsPanel() {
       { key: 'shipping_tehran', label: 'هزینه ارسال (تهران/البرز/قم)', type: 'number', placeholder: '35000' },
       { key: 'shipping_middle', label: 'هزینه ارسال (استان‌های میانی)', type: 'number', placeholder: '45000' },
       { key: 'shipping_other', label: 'هزینه ارسال (سایر استان‌ها)', type: 'number', placeholder: '55000' },
-      { key: 'countdown_end', label: 'تاریخ پایان شمارش معکوس', type: 'text', placeholder: '2026-12-31T23:59:59' },
-      { key: 'countdown_label', label: 'متن شمارش معکوس', type: 'text' },
       { key: 'ticker_items', label: 'آیتم‌های تیکر (JSON array)', type: 'textarea', placeholder: '["متن ۱","متن ۲"]' },
     ];
 
