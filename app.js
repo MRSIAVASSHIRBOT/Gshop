@@ -594,7 +594,7 @@ function getFiltered() {
 const isBestSeller = (p) => (p.rating_count || 0) >= 5 && (p.rating_avg || 0) >= 4.5;
 
 /* ---------- Product Card ---------- */
-function productCardHTML(p, idx = 0) {
+function productCardHTML(p) {
   const stock = totalStock(p);
   const colors = [...new Set(variantsOf(p).map(v => v.color))];
   const isWished = state.wishlist.some(w => w.id === p.id);
@@ -626,7 +626,7 @@ function productCardHTML(p, idx = 0) {
 
 
   return `
-    <article class="pcard reveal" data-pid="${p.id}" role="button" tabindex="0" aria-label="${esc(p.name)}" style="transition-delay:${Math.min(idx * 40, 200)}ms">
+    <article class="pcard" data-pid="${p.id}" role="button" tabindex="0" aria-label="مشاهده جزئیات ${esc(p.name)}">
       <div class="pcard__img">
         <img src="${esc(p.image || '')}" alt="${esc(p.name)}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.style.opacity='.3'">
         <div class="pcard__badges">${badges}</div>
@@ -638,7 +638,7 @@ function productCardHTML(p, idx = 0) {
         <button class="pcard__compare ${isCompared ? 'on' : ''}" data-compare="${p.id}" title="افزودن به مقایسه" aria-label="افزودن به مقایسه" aria-pressed="${isCompared}">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M9 3v18M15 3v18M3 9h18M3 15h18"/></svg>
         </button>
-        <div class="pcard__quick" aria-hidden="true">مشاهده و خرید</div>
+        
       </div>
       <div class="pcard__info">
         ${categoryLabel ? `<div class="pcard__category">${esc(categoryLabel)}</div>` : ''}
@@ -648,8 +648,9 @@ function productCardHTML(p, idx = 0) {
           <span class="pcard__price">
             ${hasDiscount ? `<del>${fmtNum(p.compare_price)}</del>` : ''}${fmt(p.price)}
           </span>
-          <span class="pcard__colors" aria-label="رنگ‌های موجود">${dots}</span>
+          <span class="pcard__colors" aria-label="رنگ‌های موجود"><span class="pcard__colors-label">رنگ‌ها:</span>${dots}</span>
         </div>
+        <span class="pcard__quick" aria-hidden="true">مشاهده جزئیات و انتخاب سایز</span>
       </div>
     </article>
   `;
@@ -675,8 +676,7 @@ function renderGrid() {
     </div>`;
     return;
   }
-  grid.innerHTML = list.map((p, i) => productCardHTML(p, i)).join('');
-  observeReveals();
+  grid.innerHTML = list.map(p => productCardHTML(p)).join('');
 }
 
 window.resetFilters = function resetFilters() {
@@ -701,8 +701,7 @@ function renderRecent() {
   sec.style.display = 'block';
   const grid = $('#recentGrid');
   if (!grid) return;
-  grid.innerHTML = recentProducts.map((p, i) => productCardHTML(p, i)).join('');
-  observeReveals();
+  grid.innerHTML = recentProducts.map(p => productCardHTML(p)).join('');
 }
 
 /* ---------- Search Suggest ---------- */
@@ -2097,7 +2096,7 @@ function initScrollUI() {
   const nav = $('#nav');
   const backTop = $('#backTop');
 
-  const SECTION_IDS = ['products','lookbook','story','faq','track','contact'];
+  const SECTION_IDS = ['products','story','faq','track','contact'];
 
   const update = rafThrottle(() => {
     const st = window.scrollY;
@@ -2133,7 +2132,7 @@ function bindGlobal() {
       e.preventDefault();
       const target = el.dataset.nav;
       const map = {
-        home: 'top', products: '#products', lookbook: '#lookbook',
+        home: 'top', products: '#products',
         story: '#story', contact: '#contact', track: '#track',
         faq: '#faq', testimonials: '#testimonials', instagram: '#instagram',
       };
@@ -2265,45 +2264,6 @@ function bindGlobal() {
     } catch (e) { toast(e.message, 'err'); }
   });
 }
-
-/* ---------- 3D Tilt for Product Cards ---------- */
-(function initTilt3D() {
-  let currentCard = null;
-  let rafId = null;
-  
-  document.addEventListener('mousemove', (e) => {
-    const card = e.target.closest('.pcard');
-    if (!card) {
-      if (currentCard) { currentCard.style.transform = ''; currentCard = null; }
-      return;
-    }
-    if (currentCard !== card) currentCard = card;
-    
-    if (rafId) cancelAnimationFrame(rafId);
-    rafId = requestAnimationFrame(() => {
-      const rect = card.getBoundingClientRect();
-      const x = e.clientX - rect.left;
-      const y = e.clientY - rect.top;
-      const px = (x / rect.width) * 100;
-      const py = (y / rect.height) * 100;
-      
-      // spotlight position
-      card.style.setProperty('--mx', px + '%');
-      card.style.setProperty('--my', py + '%');
-      
-      // 3D tilt (فقط روی دسکتاپ)
-      if (window.matchMedia('(hover: hover)').matches) {
-        const rx = ((y / rect.height) - .5) * -6;
-        const ry = ((x / rect.width) - .5) * 6;
-        card.style.transform = `translateY(-10px) rotateX(${rx}deg) rotateY(${ry}deg)`;
-      }
-    });
-  }, { passive: true });
-  
-  document.addEventListener('mouseleave', () => {
-    if (currentCard) { currentCard.style.transform = ''; currentCard = null; }
-  });
-})();
 
 /* ---------- Init ---------- */
 (async function init() {
