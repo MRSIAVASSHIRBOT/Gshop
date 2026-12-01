@@ -34,12 +34,6 @@ function applyContent() {
     if (el && txt != null && txt !== '') el.textContent = txt;
   };
 
-  // Hero
-  setImg('heroImg1', c.hero_img_1);
-  setImg('heroImg2', c.hero_img_2);
-  setTxt('heroCardTitle', c.hero_card_title);
-  setTxt('heroCardPrice', c.hero_card_price);
-
   // Story
   setImg('storyImg', c.story_img);
 
