@@ -149,3 +149,50 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
   #modal .field input,#modal .field select,#modal .field textarea{min-height:46px}
   .checkout-steps{margin-bottom:16px}
 }
+
+/* Fast, readable catalogue: prioritize product information over decorative effects. */
+.grid{grid-template-columns:repeat(3,minmax(0,1fr));gap:24px}
+.pcard{
+  backdrop-filter:none!important;
+  -webkit-backdrop-filter:none!important;
+  transform-style:flat;
+  perspective:none;
+  will-change:auto;
+  transition:border-color .18s ease,box-shadow .18s ease;
+}
+.pcard:hover{transform:translateY(-2px);box-shadow:0 12px 26px -20px rgba(36,33,42,.38)}
+.pcard__img::before{display:none!important}
+.pcard__img img{transition:none!important}
+.pcard__info{gap:9px}
+.pcard__name{font-size:15px;line-height:1.7;min-height:0}
+.pcard__meta{align-items:center;gap:9px;flex-wrap:wrap}
+.pcard__price{font-size:16px;font-variant-numeric:tabular-nums}
+.pcard__colors{display:flex;align-items:center;justify-content:flex-end;gap:6px;flex-wrap:wrap}
+.pcard__colors-label{font:600 10px 'Vazirmatn',sans-serif;color:var(--dim);white-space:nowrap}
+.pcard__quick{
+  position:static;
+  display:flex;
+  align-items:center;
+  justify-content:center;
+  min-height:42px;
+  margin-top:5px;
+  padding:10px 12px;
+  border-radius:12px;
+  opacity:1;
+  transform:none;
+  transition:none;
+  box-shadow:none;
+  font:700 12px 'Vazirmatn',sans-serif;
+  background:color-mix(in srgb,var(--lime) 12%,var(--ink-2));
+  border:1px solid color-mix(in srgb,var(--lime) 28%,var(--line));
+  color:var(--text);
+}
+@media(max-width:900px){.grid{grid-template-columns:repeat(2,minmax(0,1fr));gap:16px}}
+@media(max-width:700px){
+  .grid{gap:10px}
+  .pcard__info{padding:12px 11px 14px}
+  .pcard__name{font-size:13px;line-height:1.7}
+  .pcard__price{font-size:14px}
+  .pcard__quick{min-height:40px;padding:9px 8px;font-size:11px}
+}
+@media(prefers-reduced-motion:reduce){.pcard{transition:none!important}}
