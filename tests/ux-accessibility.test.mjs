@@ -94,6 +94,7 @@ test("admin image uploads optimize JPEG, PNG and WebP files before sending",()=>
 
 test("lookbook is removed from storefront, navigation, admin editor and content bindings",()=>{
   assert.doesNotMatch(html,/lookbook|لوک‌بوک/i);
+  assert.doesNotMatch(html,/<li>\s*<\/li>/);
   assert.doesNotMatch(app,/lookbook|#lookbook/i);
   assert.doesNotMatch(admin,/lookbook/i);
   assert.doesNotMatch(read("../content.js"),/lookbook/i);
