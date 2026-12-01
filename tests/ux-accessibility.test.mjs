@@ -51,7 +51,7 @@ test("cart and checkout have dedicated small-screen ergonomics",()=>{
 
 test("static imagery reserves layout space and decodes asynchronously",()=>{
   const images=[...html.matchAll(/<img\b[^>]*>/g)].map(match=>match[0]);
-  assert.ok(images.length >= 10, "expected editorial, social and trust imagery");
+  assert.ok(images.length >= 10, "expected hero, story, social and trust imagery");
   for (const image of images) {
     assert.match(image, /\bwidth="\d+"/, "image width must reserve layout space");
     assert.match(image, /\bheight="\d+"/, "image height must reserve layout space");
@@ -89,4 +89,25 @@ test("admin image uploads optimize JPEG, PNG and WebP files before sending",()=>
   assert.ok(admin.includes('jpeg|png|webp'));
   assert.equal((admin.match(/fd\.append\('file', uploadFile, uploadFile\.name\)/g)||[]).length,4);
   assert.equal((admin.match(/const uploadFile = await optimizeAdminImage\(file\)/g)||[]).length,4);
+});
+
+
+test("lookbook is removed from storefront, navigation, admin editor and content bindings",()=>{
+  assert.doesNotMatch(html,/lookbook|لوک‌بوک/i);
+  assert.doesNotMatch(app,/lookbook|#lookbook/i);
+  assert.doesNotMatch(admin,/lookbook/i);
+  assert.doesNotMatch(read("../content.js"),/lookbook/i);
+});
+test("product cards expose a visible detail action and label available colors",()=>{
+  assert.match(app,/pcard__quick[^>]*>مشاهده جزئیات و انتخاب سایز/);
+  assert.match(app,/pcard__colors-label/);
+  assert.match(app,/aria-label="مشاهده جزئیات \$\{esc\(p\.name\)\}"/);
+  assert.doesNotMatch(app,/class="pcard reveal"|transition-delay:\$\{Math\.min/);
+});
+test("catalog uses lighter product-card rendering and a wider desktop grid",()=>{
+  assert.doesNotMatch(app,/initTilt3D/);
+  assert.match(experience,/backdrop-filter:none!important/);
+  assert.match(experience,/\.pcard__img img\{transition:none!important\}/);
+  assert.match(experience,/\.grid\{grid-template-columns:repeat\(3,minmax\(0,1fr\)\);gap:24px\}/);
+  assert.match(experience,/@media\(max-width:900px\)\{\.grid\{grid-template-columns:repeat\(2,minmax\(0,1fr\)\)/);
 });
