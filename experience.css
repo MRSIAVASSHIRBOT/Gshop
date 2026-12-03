@@ -234,3 +234,56 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
   .sec .toolbar .chip{min-height:33px;padding:6px 10px;font-size:10px}
   .sec .toolbar select{flex:1 1 130px;min-width:0}
 }
+
+
+/* Final cascade guard: experience.css loads after styles.css. */
+.sec .toolbar{
+  position:relative;
+  display:flex;
+  align-items:center;
+  gap:8px;
+  margin:0 0 12px;
+  padding:10px 12px;
+  border:1px solid color-mix(in srgb,var(--glass-line) 82%,transparent);
+  border-radius:17px;
+  background:color-mix(in srgb,var(--ink-1) 64%,transparent);
+  -webkit-backdrop-filter:blur(24px) saturate(165%);
+  backdrop-filter:blur(24px) saturate(165%);
+  box-shadow:0 12px 30px -25px rgba(20,24,32,.48),inset 0 1px 0 rgba(255,255,255,.3);
+}
+.sec .toolbar__search{flex:1 1 240px;min-width:190px}
+.sec .toolbar input[type="text"],.sec .toolbar select,.sec .toolbar .category-select{min-height:39px;border-radius:11px;font-size:12px}
+.sec .toolbar .chip{min-height:37px;padding:6px 12px;border-radius:10px;font-size:11px}
+@media(max-width:700px){
+  .sec .toolbar{
+    position:relative;
+    top:auto;
+    z-index:1;
+    display:grid;
+    grid-template-columns:repeat(4,minmax(0,1fr));
+    align-items:center;
+    gap:7px;
+    margin:0 0 10px;
+    padding:9px;
+    border:1px solid color-mix(in srgb,var(--glass-line) 88%,transparent);
+    border-radius:15px;
+    background:rgba(248,248,246,.74);
+    -webkit-backdrop-filter:blur(22px) saturate(175%);
+    backdrop-filter:blur(22px) saturate(175%);
+    box-shadow:0 10px 26px -22px rgba(20,24,32,.32),inset 0 1px 0 rgba(255,255,255,.72);
+  }
+  [data-theme="dark"] .sec .toolbar{background:rgba(20,22,27,.7);box-shadow:0 10px 26px -22px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.07)}
+  .sec .toolbar__search{grid-column:1/-1;order:0;flex:none;width:100%;min-width:0}
+  .sec .toolbar__search input{width:100%;min-width:0;min-height:38px}
+  .sec .toolbar .category-select{grid-column:span 2;order:1;width:100%;min-width:0}
+  .sec .toolbar #sortSelect{grid-column:span 2;order:2;width:100%;min-width:0}
+  .sec .toolbar .chip{grid-column:span 1;order:3;display:flex;justify-content:center;align-items:center;width:100%;min-width:0;min-height:35px;padding:5px 3px;font-size:10.5px;white-space:nowrap}
+  .catalog-meta{min-height:32px;margin:5px 0 10px}
+}
+@media(max-width:360px){
+  .sec .toolbar{gap:6px;padding:8px}
+  .sec .toolbar .chip{font-size:10px}
+}
+@supports not ((backdrop-filter:blur(1px)) or (-webkit-backdrop-filter:blur(1px))){
+  .sec .toolbar{background:var(--ink-1)}
+}
