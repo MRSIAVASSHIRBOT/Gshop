@@ -30,3 +30,5 @@ jobs:
         run: npm run check
       - name: Run automated tests
         run: npm test
+      - name: Test inventory reservation migration on SQLite
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
