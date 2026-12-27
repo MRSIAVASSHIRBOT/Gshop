@@ -23,7 +23,8 @@ const ORDER_STATUSES = ["pending", "confirmed", "shipped", "delivered", "cancell
 const ORDER_TRANSITIONS = {
   pending: ["confirmed", "cancelled"],
   confirmed: ["shipped", "cancelled"],
-  shipped: ["delivered", "cancelled"],
+  // After handoff to the carrier, cancellation requires a verified return workflow.
+  shipped: ["delivered"],
   delivered: [],
   cancelled: []
 };
@@ -1145,9 +1146,13 @@ export default {
         }
 
         if (/^\/api\/admin\/orders\/[^/]+$/.test(path) && method === "DELETE") {
-          const on = decodeURIComponent(path.split("/").pop()), o = await env.DB.prepare("SELECT id, status FROM orders WHERE order_no = ?").bind(on).first();
-          if (o) { if (["confirmed", "shipped", "delivered"].includes(o.status)) await applyStockChange(env, o.id, "increment"); await env.DB.batch([env.DB.prepare("DELETE FROM order_items WHERE order_id = ?").bind(o.id), env.DB.prepare("DELETE FROM order_notes WHERE order_id = ?").bind(o.id), env.DB.prepare("DELETE FROM orders WHERE id = ?").bind(o.id), env.DB.prepare("DELETE FROM payments WHERE order_no = ?").bind(on)]); }
-          return jsonResponse({ ok: true }, 200, env, request);
+          const on = decodeURIComponent(path.split("/").pop());
+          const order = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?").bind(on).first();
+          if (!order) return jsonResponse({ error: "سفارش یافت نشد" }, 404, env, request);
+          // Orders are financial and inventory records; hard deletion destroys reconciliation history.
+          return jsonResponse({
+            error: "حذف دائمی سفارش غیرفعال است؛ برای حفظ سوابق مالی و موجودی از بایگانی استفاده کنید"
+          }, 409, env, request);
         }
 
         if (path === "/api/admin/stock" && method === "PATCH") {
