@@ -1782,9 +1782,7 @@ function openCheckout({ subtotal, discount, coupon }) {
       </div>
     ` : ''}
     <div class="field"><label for="ckName">نام و نام خانوادگی *</label><input type="text" id="ckName" placeholder="مثلاً علی محمدی" value="${esc(saved.name || '')}" autocomplete="name" aria-describedby="ckErr" required aria-required="true"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <div class="field"><label for="ckPhone">شماره موبایل *</label><input type="tel" id="ckPhone" placeholder="۰۹۱۲۱۲۳۴۵۶۷" value="${esc(saved.phone || '')}" inputmode="tel" autocomplete="tel" aria-describedby="ckErr" required aria-required="true"></div>
-    </div>
+    <div class="field"><label for="ckPhone">شماره موبایل *</label><input type="tel" id="ckPhone" placeholder="۰۹۱۲۱۲۳۴۵۶۷" value="${esc(saved.phone || '')}" inputmode="tel" autocomplete="tel" aria-describedby="ckErr" required aria-required="true"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field"><label for="ckProvince">استان *</label><select id="ckProvince" autocomplete="address-level1" aria-describedby="ckErr" required aria-required="true"><option value="">انتخاب کنید...</option>${IRAN_PROVINCES.map(p => `<option value="${esc(p)}" ${p === initProvince ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
       <div class="field"><label for="ckCity">شهر *</label><input type="text" id="ckCity" placeholder="مثلاً تهران" value="${esc(saved.city || '')}" autocomplete="address-level2" aria-describedby="ckErr" required aria-required="true"></div>
