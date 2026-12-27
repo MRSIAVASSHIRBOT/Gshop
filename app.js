@@ -122,9 +122,13 @@ const logError = (where, err) => {
   } catch {}
 };
 
+const normalizeDigits = (value) => String(value ?? '')
+  .replace(/[۰-۹]/g, digit => String('۰۱۲۳۴۵۶۷۸۹'.indexOf(digit)))
+  .replace(/[٠-٩]/g, digit => String('٠١٢٣٤٥٦٧٨٩'.indexOf(digit)));
+
 const isEmail  = (e) => /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(e);
-const isMobile = (p) => /^09\d{9}$/.test(String(p).replace(/\D/g, ''));
-const isPostal = (p) => /^\d{10}$/.test(String(p).replace(/\D/g, ''));
+const isMobile = (p) => /^09\d{9}$/.test(normalizeDigits(p).replace(/\D/g, ''));
+const isPostal = (p) => /^\d{10}$/.test(normalizeDigits(p).replace(/\D/g, ''));
 
 /* ---------- CSS injection ---------- */
 (function injectStyles() {
@@ -536,6 +540,7 @@ async function loadProducts() {
     if (removed.length) { saveCart(); toast(`${removed.length} محصول ناموجود از سبد حذف شد`, 'err', 4500); }
 
     populateCategories();
+    renderStorefrontHero();
     renderGrid();
     renderRecent();
     renderFloatCart();
@@ -552,6 +557,53 @@ function populateCategories() {
   sel.innerHTML = '<option value="">همه دسته‌ها</option>' +
     cats.map(c => `<option value="${esc(c)}">${esc(CATEGORY_LABELS[c] || c)}</option>`).join('');
   if (state.category) sel.value = state.category;
+}
+
+function renderStorefrontHero() {
+  const feature = $('#storefrontFeature');
+  if (!feature) return;
+
+  const candidates = state.products.filter(p => totalStock(p) > 0 && p.image);
+  const featured = candidates[0] || state.products.find(p => p.image) || null;
+  const visual = $('#storefrontFeatureVisual');
+  const kicker = $('#storefrontFeatureKicker');
+  const name = $('#storefrontFeatureName');
+  const description = $('#storefrontFeatureDescription');
+  const price = $('#storefrontFeaturePrice');
+  const open = $('#storefrontFeatureOpen');
+
+  if (!featured) {
+    feature.setAttribute('aria-busy', 'false');
+    if (kicker) kicker.textContent = 'فروشگاه G_SHOP';
+    if (name) name.textContent = 'محصولات به‌زودی نمایش داده می‌شوند';
+    if (description) description.textContent = 'در حال حاضر محصولی برای نمایش در دسترس نیست. بعداً دوباره سر بزن.';
+    if (price) price.textContent = 'مشاهدهٔ فروشگاه';
+    if (open) { open.disabled = true; open.textContent = 'فعلاً محصولی موجود نیست'; }
+    return;
+  }
+
+  const category = CATEGORY_LABELS[featured.category] || featured.category || 'پوشاک اسپرت';
+  if (visual) {
+    visual.innerHTML = `<img src="${esc(featured.image)}" alt="${esc(featured.name)}" width="640" height="760" loading="eager" fetchpriority="high" decoding="async"><span class="storefront-feature__image-label">${esc(category)}</span>`;
+    const image = visual.querySelector('img');
+    image?.addEventListener('error', () => {
+      image.remove();
+      visual.classList.add('storefront-feature__visual--fallback');
+    }, { once: true });
+  }
+  if (kicker) kicker.textContent = totalStock(featured) > 0 ? 'یک محصول از موجودی فروشگاه' : 'مشاهدهٔ جزئیات محصول';
+  if (name) name.textContent = featured.name || 'محصول G_SHOP';
+  if (description) description.textContent = featured.description
+    ? String(featured.description).replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 115)
+    : 'برای مشاهدهٔ رنگ‌ها، سایزهای موجود و جزئیات این محصول وارد صفحهٔ آن شو.';
+  if (price) price.textContent = fmt(featured.price);
+  if (open) {
+    open.disabled = false;
+    open.dataset.productId = String(featured.id);
+    open.innerHTML = 'بررسی محصول <span aria-hidden="true">←</span>';
+    open.setAttribute('aria-label', `مشاهدهٔ جزئیات ${featured.name || 'محصول'}`);
+  }
+  feature.setAttribute('aria-busy', 'false');
 }
 
 /* ---------- Filtering / Sorting ---------- */
@@ -617,7 +669,7 @@ function productCardHTML(p) {
 
 
   return `
-    <article class="pcard" data-pid="${p.id}" role="button" tabindex="0" aria-label="مشاهده جزئیات ${esc(p.name)}">
+    <article class="pcard" data-pid="${p.id}">
       <div class="pcard__img">
         <img src="${esc(p.image || '')}" alt="${esc(p.name)}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.style.opacity='.3'">
         <div class="pcard__badges">${badges}</div>
@@ -640,7 +692,7 @@ function productCardHTML(p) {
           </span>
           <span class="pcard__colors" aria-label="رنگ‌های موجود"><span class="pcard__colors-label">رنگ‌ها:</span>${dots}</span>
         </div>
-        <span class="pcard__quick" aria-hidden="true">مشاهده جزئیات و انتخاب سایز</span>
+        <button type="button" class="pcard__quick" data-open-product="${p.id}" aria-label="مشاهده جزئیات ${esc(p.name)}">مشاهده جزئیات و انتخاب سایز</button>
       </div>
     </article>
   `;
@@ -1791,12 +1843,12 @@ function openCheckout({ subtotal, discount, coupon }) {
     const showErr = (msg, selector) => { box.querySelectorAll('[aria-invalid="true"]').forEach(field => field.removeAttribute('aria-invalid')); err.textContent = msg; err.classList.add('on'); const field = selector ? $(selector) : null; if (field) { field.setAttribute('aria-invalid', 'true'); field.focus({ preventScroll: true }); } err.scrollIntoView({ block: 'center', behavior: 'smooth' }); };
 
     if (!name || name.length < 3) return showErr('نام و نام خانوادگی را کامل وارد کنید', '#ckName');
-    const pd = phone.replace(/\D/g, '');
+    const pd = normalizeDigits(phone).replace(/\D/g, '');
     if (!isMobile(pd)) return showErr('شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد', '#ckPhone');
     if (email && !isEmail(email)) return showErr('ایمیل نامعتبر است', '#ckEmail');
     if (!province) return showErr('استان را انتخاب کنید', '#ckProvince');
     if (!city || city.length < 2) return showErr('نام شهر را وارد کنید', '#ckCity');
-    const pcd = postal.replace(/\D/g, '');
+    const pcd = normalizeDigits(postal).replace(/\D/g, '');
     if (!isPostal(pcd)) return showErr('کد پستی باید ۱۰ رقم باشد', '#ckPostal');
     if (!address || address.length < 10) return showErr('آدرس کامل را وارد کنید (حداقل ۱۰ کاراکتر)', '#ckAddress');
 
@@ -1963,7 +2015,7 @@ function showSuccess(order, info) {
 /* ---------- Track Order ---------- */
 async function trackOrder() {
   const orderNo = $('#trackNo').value.trim();
-  const phone = $('#trackPhone').value.trim();
+  const phone = normalizeDigits($('#trackPhone').value.trim()).replace(/\D/g, '');
   const res = $('#trackResult');
   if (!res) return;
 
@@ -2107,19 +2159,23 @@ function bindGlobal() {
     const compareBtn = e.target.closest('[data-compare]');
     if (compareBtn) { e.stopPropagation(); toggleCompare(Number(compareBtn.dataset.compare)); return; }
 
-    const card = e.target.closest('.pcard');
-    if (card && !e.target.closest('.pcard__wish') && !e.target.closest('.pcard__compare')) {
-      const pid = Number(card.dataset.pid);
+    const openProductBtn = e.target.closest('[data-open-product]');
+    if (openProductBtn) {
+      e.stopPropagation();
+      const pid = Number(openProductBtn.dataset.openProduct);
       if (pid) openProduct(pid);
+      return;
     }
-  });
 
-  // Keyboard accessibility for product cards
-  document.addEventListener('keydown', (e) => {
-    if (e.key !== 'Enter' && e.key !== ' ') return;
+    const heroProductBtn = e.target.closest('#storefrontFeatureOpen');
+    if (heroProductBtn) {
+      const pid = Number(heroProductBtn.dataset.productId);
+      if (pid) openProduct(pid);
+      return;
+    }
+
     const card = e.target.closest('.pcard');
-    if (card && e.target === card) {
-      e.preventDefault();
+    if (card && !e.target.closest('button,a,input,select,textarea')) {
       const pid = Number(card.dataset.pid);
       if (pid) openProduct(pid);
     }
