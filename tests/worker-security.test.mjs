@@ -604,3 +604,99 @@ test("admin hard-delete endpoint is disabled to preserve payment and inventory h
   assert.doesNotMatch(route, /DELETE FROM (?:orders|order_items|order_notes|payments)/);
   assert.doesNotMatch(route, /applyStockChange\(env, order\.id, "increment"\)/);
 });
+
+
+test("unverified negative Zibal callbacks do not mutate payment state", async () => {
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async first() {
+          statements.push({ sql, values, operation: "first" });
+          if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+            return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+          }
+          return null;
+        },
+        async run() {
+          statements.push({ sql, values, operation: "run" });
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=0"), { DB }, testContext);
+  assert.equal(response.status, 302);
+  assert.match(response.headers.get("Location"), /payment=failed/);
+  assert.equal(statements.some(item => item.operation === "run" && item.sql.includes("UPDATE payments SET status=")), false);
+});
+
+test("Zibal already-verified and ambiguous results require manual reconciliation", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const result of [201, 104]) {
+      const statements = [];
+      const DB = {
+        prepare(sql) {
+          let values = [];
+          return {
+            bind(...args) { values = args; return this; },
+            async first() {
+              if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+                return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+              }
+              return null;
+            },
+            async run() {
+              statements.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+      globalThis.fetch = async () => new Response(JSON.stringify({ result }), { status: 200 });
+      const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), { DB, ZIBAL_MERCHANT: "test-merchant" }, testContext);
+      assert.equal(response.status, 302);
+      assert.match(response.headers.get("Location"), /payment=review/);
+      assert.ok(statements.some(item => item.sql.includes("UPDATE payments SET status='review'")));
+      assert.equal(statements.some(item => item.sql.includes("UPDATE orders SET status='confirmed'")), false);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("confirmed Zibal verification failure is terminal but not a paid order", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const statements = [];
+    const DB = {
+      prepare(sql) {
+        let values = [];
+        return {
+          bind(...args) { values = args; return this; },
+          async first() {
+            if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+              return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+            }
+            return null;
+          },
+          async run() {
+            statements.push({ sql, values });
+            return { meta: { changes: 1 } };
+          }
+        };
+      }
+    };
+    globalThis.fetch = async () => new Response(JSON.stringify({ result: 202 }), { status: 200 });
+    const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), { DB, ZIBAL_MERCHANT: "test-merchant" }, testContext);
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get("Location"), /payment=failed/);
+    assert.ok(statements.some(item => item.sql.includes("UPDATE payments SET status='failed'")));
+    assert.equal(statements.some(item => item.sql.includes("UPDATE orders SET status='confirmed'")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
