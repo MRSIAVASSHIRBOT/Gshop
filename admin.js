@@ -981,7 +981,9 @@ function renderOrdersList(el, orders) {
       ? `<span class="pill delivered" style="margin-inline-start:6px">💳 پرداخت شده</span>`
       : (o.payment?.status === 'pending'
           ? `<span class="pill pending" style="margin-inline-start:6px">⏳ پرداخت</span>`
-          : '');
+          : (o.payment?.status === 'review'
+              ? `<span class="pill pending" style="margin-inline-start:6px">⚠️ بررسی پرداخت</span>`
+              : ''));
 
     return `<div class="ocard">
       <div class="ocard__head">
