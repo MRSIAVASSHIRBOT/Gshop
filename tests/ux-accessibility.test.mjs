@@ -142,3 +142,28 @@ test("storefront clearly warns when a payment requires reconciliation",()=>{
   assert.match(app,/از پرداخت مجدد خودداری کنید/);
   assert.match(admin,/⚠️ بررسی پرداخت/);
 });
+
+
+test("storefront opens with a conversion-focused hero backed by a real in-stock product",()=>{
+  assert.match(html,/class="storefront-hero"/);
+  assert.match(html,/id="storefrontFeature"/);
+  assert.match(app,/function renderStorefrontHero\(\)/);
+  assert.match(app,/state\.products\.filter\(p => totalStock\(p\) > 0 && p\.image\)/);
+  assert.match(app,/open\.dataset\.productId = String\(featured\.id\)/);
+  assert.doesNotMatch(html,/ارسال رایگان بالای ۱ میلیون تومان|پرداخت در محل موجود است/);
+});
+
+test("product cards use explicit accessible action buttons instead of nested button semantics",()=>{
+  assert.match(app,/<article class="pcard" data-pid=/);
+  assert.match(app,/<button type="button" class="pcard__quick" data-open-product=/);
+  assert.doesNotMatch(app,/<article class="pcard"[^>]*role="button"/);
+});
+
+test("Iranian and Arabic-Indic digits are normalized for checkout and order tracking",()=>{
+  assert.match(app,/const normalizeDigits = \(value\) =>/);
+  assert.match(app,/\[۰-۹\]/);
+  assert.match(app,/\[٠-٩\]/);
+  assert.match(app,/const pd = normalizeDigits\(phone\)/);
+  assert.match(app,/const pcd = normalizeDigits\(postal\)/);
+  assert.match(app,/const phone = normalizeDigits\(\$\('#trackPhone'\)\.value\.trim\(\)\)/);
+});
