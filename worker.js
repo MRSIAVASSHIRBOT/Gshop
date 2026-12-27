@@ -769,6 +769,8 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
+        if (previousPayment?.status === "review") return jsonResponse({ error: "پرداخت قبلی نیازمند بررسی مدیر است" }, 409, env, request);
         const zibalReq = await fetch(URL_ZIBAL_REQ, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, amount: Math.round(order.total * 10), callbackUrl: `${url.origin}/api/payment/verify`, description: `سفارش ${orderNo}`, orderId: orderNo, mobile: order.phone }) });
         const zibalRes = await zibalReq.json();
         if (zibalRes.result !== 100) return jsonResponse({ error: `خطا: ${zibalRes.message || zibalRes.result}` }, 500, env, request);
@@ -782,10 +784,23 @@ export default {
         if (!trackId) return Response.redirect(`${siteUrl}/?payment=invalid`, 302);
         const payment = await env.DB.prepare("SELECT * FROM payments WHERE track_id = ?").bind(trackId).first();
         if (!payment) return Response.redirect(`${siteUrl}/?payment=invalid`, 302);
-        if (success !== "1") { await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId).run(); return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302); }
+        if (success !== "1") {
+          // Browser callbacks are untrusted; an unverified negative return is not a terminal payment result.
+          return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302);
+        }
         const verifyReq = await fetch(URL_ZIBAL_VERIFY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, trackId: parseInt(trackId) }) });
+        if (!verifyReq.ok) throw new Error("پاسخ تأیید زیبال قابل اعتماد نیست");
         const verifyRes = await verifyReq.json();
-        if (verifyRes.result !== 100 || Number(verifyRes.amount) !== Math.round(payment.amount * 10)) { await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId).run(); return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302); }
+        if (verifyRes.result === 202) {
+          await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302);
+        }
+        if (verifyRes.result !== 100 || Number(verifyRes.amount) !== Math.round(payment.amount * 10)) {
+          // 201 means already verified but does not include enough transaction data to fulfil safely.
+          // Unknown results and amount mismatches require reconciliation, never automatic failure or fulfilment.
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          return Response.redirect(`${siteUrl}/?payment=review&order=${payment.order_no}`, 302);
+        }
         const updatePayment = await env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, card_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.refNumber || ""), String(verifyRes.cardNumber || ""), trackId).run();
         if (updatePayment.meta.changes > 0) {
           const updateOrder = await env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no).run();
@@ -804,6 +819,8 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
+        if (previousPayment?.status === "review") return jsonResponse({ error: "پرداخت قبلی نیازمند بررسی مدیر است" }, 409, env, request);
         try {
           const accessToken = await getDigipayAccessToken(env);
           const ticketReq = await fetch(URL_DIGIPAY_TICKET, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}`, "Agent": "WEB", "Digipay-Version": "2022-02-02" }, body: JSON.stringify({ amount: Math.round(order.total * 10), cellNumber: order.phone, providerId: orderNo, callbackUrl: `${url.origin}/api/payment/digipay/verify` }) });
