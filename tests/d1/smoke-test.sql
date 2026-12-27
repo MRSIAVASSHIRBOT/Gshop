@@ -1,0 +1,48 @@
+CREATE TABLE d1_test_assertions (
+  name TEXT PRIMARY KEY,
+  passed INTEGER NOT NULL CHECK (passed = 1)
+);
+
+INSERT INTO orders (id, order_no) VALUES (1, 'D1-TEST-1');
+INSERT INTO inventory_reservations (reservation_id, order_id)
+VALUES ('d1-release', 1);
+INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
+VALUES ('d1-release', 3, 1);
+
+INSERT INTO d1_test_assertions
+SELECT 'reservation decrements stock',
+       CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 0 THEN 1 ELSE 0 END;
+
+UPDATE inventory_reservations SET state = 'released'
+WHERE reservation_id = 'd1-release' AND state = 'reserved';
+UPDATE inventory_reservations SET state = 'released'
+WHERE reservation_id = 'd1-release' AND state = 'reserved';
+
+INSERT INTO d1_test_assertions
+SELECT 'release restores stock exactly once',
+       CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 1 THEN 1 ELSE 0 END;
+
+INSERT INTO orders (id, order_no) VALUES (2, 'D1-TEST-2');
+INSERT INTO inventory_reservations (reservation_id, order_id)
+VALUES ('d1-restock', 2);
+INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
+VALUES ('d1-restock', 3, 1);
+UPDATE inventory_reservations SET state = 'committed'
+WHERE reservation_id = 'd1-restock';
+
+INSERT INTO d1_test_assertions
+SELECT 'commit does not restore stock',
+       CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 0 THEN 1 ELSE 0 END;
+
+UPDATE inventory_reservations SET state = 'restocked'
+WHERE reservation_id = 'd1-restock';
+UPDATE inventory_reservations SET state = 'restocked'
+WHERE reservation_id = 'd1-restock';
+
+INSERT INTO d1_test_assertions
+SELECT 'explicit restock restores stock exactly once',
+       CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 1 THEN 1 ELSE 0 END;
+
+INSERT INTO orders (id, order_no) VALUES (3, 'D1-TEST-3');
+INSERT INTO inventory_reservations (reservation_id, order_id)
+VALUES ('d1-insufficient', 3);
