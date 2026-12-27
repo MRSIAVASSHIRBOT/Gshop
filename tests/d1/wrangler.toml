@@ -1,0 +1,7 @@
+name = "gshop-d1-migration-tests"
+compatibility_date = "2026-12-27"
+
+[[d1_databases]]
+binding = "DB"
+database_name = "gshop-d1-migration-tests"
+database_id = "00000000-0000-0000-0000-000000000001"
