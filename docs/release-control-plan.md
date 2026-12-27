@@ -62,3 +62,18 @@ The following facts were verified through the connected GitHub and Cloudflare AP
 ### Additional Worker parity finding
 
 A fresh comparison of the active production Worker version's annotated source commit with current main shows that production is behind: 16 commits are ahead on main, and `worker.js` differs. Main contains bounded upload-body streaming protections, safer DigiPay negative-callback handling, and stricter conditional manual stock updates that are not in the active production Worker. Issue #19 has been updated with the evidence. Treat Worker release as a separate approval-gated operation; a successful Pages Preview does not deploy or validate the production Worker.
+
+
+## 7. Exact Cloudflare recheck — 2026-12-27 (follow-up)
+
+- Pages Preview deployment `d7cf711d-6b69-4213-bf6e-eeeb515d27b3` completed successfully for branch `hardening/gshop-full-audit-2026-12`, exact commit `8d2d39bd3c4cdbaf1057571afbb9c690f573f411`, at `https://d7cf711d.gshop-81o.pages.dev`.
+- The canonical Pages Production deployment remains `7aa15a0a-1372-4bf3-8203-15c9d4e9103a`, sourced from main commit `a6e25c6e5e6394346a4c374d0d38504267abd9e7`. The custom domains `gshop11.ir` and `www.gshop11.ir` remain aliases of that production deployment.
+- Pages project configuration still has `production_deployments_enabled=true` on `main`; merging PR #33 would therefore be a production-affecting action, not a Preview-only action.
+- Worker `gahop` has an active deployment routing 100% to version 43 (`ee914330-4d05-41de-a598-1561c10280ce`), annotated with source commit `5d5772ab908a65d2c536a7b268a14cbcb26a2eb5`. Version 44 exists in the version list, but the latest deployment still routes 100% to version 43. Do not infer that version 44 is active.
+- The active Worker settings bind `DB` to D1 database `gshop-db` (`2f9e93b1-eb51-4de2-b3a3-d2f8202816a0`). Its Cron schedule list is empty.
+- A fresh read-only D1 inspection confirmed the existing commerce tables (`orders`, `order_items`, `payments`, `products`, `variants`) but no inventory reservation table, no SQLite triggers, and no table definitions containing foreign-key references. The query returned zero writes and `changed_db=false`.
+- The current checkout implementation still inserts pending orders and order items before any stock decrement. Stock is decremented only after free-order confirmation or payment verification. Therefore concurrent pending checkouts can both pass the stock check before either payment is verified; the current code does not reserve stock at checkout.
+
+### Release decision
+
+The current Preview is valid for visual/customer-flow acceptance only. It is not a production-ready commerce release. The remaining engineering gate is a tested, atomic inventory reservation lifecycle, including provider-confirmed payment outcomes and an expiry/reconciliation mechanism whose timeout is based on verified gateway behavior—not an invented TTL. Keep PR #33 Draft and do not merge while the Pages project automatically deploys `main` to the custom production domains.
