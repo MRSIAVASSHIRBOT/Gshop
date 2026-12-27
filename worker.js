@@ -576,21 +576,27 @@ async function buildLegacyReservationStatements(env, orderNo, orderId, transitio
     "SELECT oi.qty, v.id AS variant_id FROM order_items oi LEFT JOIN variants v ON v.product_id = oi.product_id AND v.color = oi.color AND v.size = oi.size WHERE oi.order_id = ? ORDER BY oi.id"
   ).bind(orderId).all();
 
-  if (!items.length || items.some(item =>
-    !Number.isSafeInteger(Number(item.variant_id)) ||
-    !Number.isSafeInteger(Number(item.qty)) ||
-    Number(item.qty) <= 0
-  )) {
-    throw new Error("legacy_order_inventory_invalid");
+  if (!items.length) throw new Error("legacy_order_inventory_invalid");
+  const quantitiesByVariant = new Map();
+  for (const item of items) {
+    const variantId = Number(item.variant_id);
+    const quantity = Number(item.qty);
+    if (!Number.isSafeInteger(variantId) || !Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new Error("legacy_order_inventory_invalid");
+    }
+    const combined = (quantitiesByVariant.get(variantId) || 0) + quantity;
+    if (!Number.isSafeInteger(combined)) throw new Error("legacy_order_inventory_invalid");
+    quantitiesByVariant.set(variantId, combined);
   }
+  const normalizedItems = [...quantitiesByVariant.entries()].map(([variantId, quantity]) => ({ variantId, quantity }));
 
   return [
     env.DB.prepare(
       "INSERT INTO inventory_reservations (reservation_id, order_id, expires_at) VALUES (?, ?, datetime('now', '+60 minutes'))"
     ).bind(orderNo, orderId),
-    ...items.map(item => env.DB.prepare(
+    ...normalizedItems.map(item => env.DB.prepare(
       "INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity) VALUES (?, ?, ?)"
-    ).bind(orderNo, Number(item.variant_id), Number(item.qty))),
+    ).bind(orderNo, item.variantId, item.quantity)),
     env.DB.prepare(
       "UPDATE inventory_reservations SET state='committed', transition_reason=?, updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
     ).bind(transitionReason, orderNo)
@@ -925,6 +931,9 @@ export default {
               env.DB.prepare("UPDATE inventory_reservations SET state='released', transition_reason='provider_failed', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(payment.order_no),
               env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no)
             ]);
+          } else if (reservation.state === "reserved" && reservation.expired) {
+            await expireReservation(env, { reservation_id: payment.order_no, order_no: payment.order_no });
+            await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='review'").bind(trackId).run();
           } else if (["expired", "released"].includes(reservation.state)) {
             await env.DB.batch([
               env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status IN ('pending','review')").bind(trackId),
