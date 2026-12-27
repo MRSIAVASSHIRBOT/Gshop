@@ -1158,16 +1158,48 @@ export default {
 
           const statements = [];
           const statusChanged = nextStatus !== old.status;
-          if (statusChanged && ((old.status === "pending" && nextStatus === "confirmed") ||
-              (old.status === "confirmed" && nextStatus === "cancelled"))) {
-            const { results: items } = await env.DB.prepare(
-              "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
-            ).bind(old.id).all();
-            for (const item of items) {
-              const stockSql = nextStatus === "confirmed"
-                ? "UPDATE variants SET stock = MAX(0, stock - ?) WHERE product_id = ? AND color = ? AND size = ? AND EXISTS (SELECT 1 FROM orders WHERE order_no = ? AND status = ?)"
-                : "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ? AND EXISTS (SELECT 1 FROM orders WHERE order_no = ? AND status = ?)";
-              statements.push(env.DB.prepare(stockSql).bind(item.qty, item.product_id, item.color, item.size, on, old.status));
+          if (statusChanged && (
+            (old.status === "pending" && ["confirmed", "cancelled"].includes(nextStatus)) ||
+            (old.status === "confirmed" && nextStatus === "cancelled")
+          )) {
+            const reservation = await env.DB.prepare(
+              "SELECT state FROM inventory_reservations WHERE reservation_id = ?"
+            ).bind(on).first();
+
+            if (old.status === "pending" && nextStatus === "confirmed") {
+              if (!reservation || !["reserved", "committed"].includes(reservation.state)) {
+                return jsonResponse({ error: "برای تأیید این سفارش رزرو معتبر موجودی وجود ندارد" }, 409, env, request);
+              }
+              if (reservation.state === "reserved") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='committed', transition_reason='admin_confirmed', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+                ).bind(on));
+              }
+            } else if (old.status === "pending" && nextStatus === "cancelled") {
+              if (reservation && reservation.state === "reserved") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='released', transition_reason='admin_cancelled', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+                ).bind(on));
+              } else if (reservation && !["released", "expired"].includes(reservation.state)) {
+                return jsonResponse({ error: "وضعیت رزرو اجازهٔ لغو این سفارش را نمی‌دهد" }, 409, env, request);
+              }
+            } else if (old.status === "confirmed" && nextStatus === "cancelled") {
+              if (reservation?.state === "committed") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='restocked', transition_reason='admin_cancelled_before_shipment', updated_at=datetime('now') WHERE reservation_id = ? AND state='committed'"
+                ).bind(on));
+              } else if (reservation && reservation.state !== "restocked") {
+                return jsonResponse({ error: "وضعیت رزرو اجازهٔ بازگرداندن موجودی را نمی‌دهد" }, 409, env, request);
+              } else if (!reservation) {
+                const { results: items } = await env.DB.prepare(
+                  "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
+                ).bind(old.id).all();
+                for (const item of items) {
+                  statements.push(env.DB.prepare(
+                    "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
+                  ).bind(item.qty, item.product_id, item.color, item.size));
+                }
+              }
             }
           }
           statements.push(env.DB.prepare(
