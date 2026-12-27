@@ -709,3 +709,64 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("checkout batches order, coupon redemption, and all inventory reservation rows atomically", async () => {
+  const batches = [];
+  const DB = {
+    prepare(sql) {
+      let values = [];
+      return {
+        sql,
+        get values() { return values; },
+        bind(...args) { values = args; return this; },
+        async first() {
+          if (sql.includes("SELECT id, stock, extra_price FROM variants")) {
+            return { id: 44, stock: 5, extra_price: 0 };
+          }
+          if (sql.includes("SELECT name, price FROM products")) {
+            return { name: "نمونه", price: 1200000 };
+          }
+          if (sql.includes("SELECT * FROM coupons")) {
+            return { code: "WELCOME", active: 1, uses: 0, max_uses: 1, min_total: 0, expires_at: null, type: "percent", value: 10 };
+          }
+          return null;
+        },
+        async all() { return { results: [] }; },
+        async run() { throw new Error("Checkout must not mutate inventory/coupon state outside its batch"); }
+      };
+    },
+    async batch(statements) {
+      batches.push(statements.map(statement => ({ sql: statement.sql, values: statement.values })));
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+
+  const response = await worker.fetch(new Request("https://shop.example.test/api/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "مشتری آزمایشی",
+      phone: "09123456789",
+      province: "تهران",
+      city: "تهران",
+      postal_code: "1234567890",
+      address: "خیابان نمونه پلاک ۱۲",
+      couponCode: "WELCOME",
+      items: [{ productId: 7, qty: 1, color: "مشکی", size: "M" }]
+    })
+  }), { DB }, testContext);
+
+  assert.equal(response.status, 200);
+  assert.equal(batches.length, 1);
+  const sql = batches[0].map(statement => statement.sql);
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO orders")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO order_items")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO coupon_redemptions")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO inventory_reservations")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO inventory_reservation_items")));
+  assert.equal(sql.some(statement => statement.includes("UPDATE variants SET stock")), false);
+  assert.equal(sql.some(statement => statement.includes("UPDATE coupons SET uses")), false);
+  const reservationItem = batches[0].find(statement => statement.sql.startsWith("INSERT INTO inventory_reservation_items"));
+  assert.deepEqual(reservationItem.values.slice(1), [44, 1]);
+});
