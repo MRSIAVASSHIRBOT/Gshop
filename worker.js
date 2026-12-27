@@ -646,6 +646,24 @@ export default {
       });
     }
 
+    const maintenanceMode = String(env.COMMERCE_MAINTENANCE_MODE || "").toLowerCase() === "true";
+    const adminMutation = path.startsWith("/api/admin/") &&
+      ["POST", "PATCH", "DELETE"].includes(method) &&
+      !["/api/admin/login", "/api/admin/logout"].includes(path);
+    const commerceMutation =
+      (path === "/api/orders" && method === "POST") ||
+      (path.startsWith("/api/payment/") && ["GET", "POST"].includes(method)) ||
+      adminMutation;
+    if (maintenanceMode && commerceMutation) {
+      return jsonResponse(
+        { error: "فروشگاه موقتاً در حال به‌روزرسانی امن است؛ چند دقیقهٔ دیگر دوباره تلاش کنید." },
+        503,
+        env,
+        request,
+        { "Retry-After": "120" }
+      );
+    }
+
     let body = {};
     if (method === "POST" || method === "PATCH") {
       const contentType = request.headers.get("Content-Type") || "";

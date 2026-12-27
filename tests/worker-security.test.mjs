@@ -770,3 +770,30 @@ test("checkout batches order, coupon redemption, and all inventory reservation r
   const reservationItem = batches[0].find(statement => statement.sql.startsWith("INSERT INTO inventory_reservation_items"));
   assert.deepEqual(reservationItem.values.slice(1), [44, 1]);
 });
+
+
+test("commerce maintenance mode blocks checkout, payment callbacks and admin mutations", async () => {
+  const DB = { prepare() { throw new Error("maintenance gate must run before database access"); } };
+  const env = { DB, COMMERCE_MAINTENANCE_MODE: "true" };
+
+  const checkout = await worker.fetch(new Request("https://shop.example.test/api/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items: [] })
+  }), env, testContext);
+  assert.equal(checkout.status, 503);
+  assert.equal(checkout.headers.get("Retry-After"), "120");
+
+  const callback = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), env, testContext);
+  assert.equal(callback.status, 503);
+
+  const adminMutation = await worker.fetch(new Request("https://shop.example.test/api/admin/orders/GS-OLD", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-Admin-Token": "test-token" },
+    body: JSON.stringify({ status: "confirmed" })
+  }), env, testContext);
+  assert.equal(adminMutation.status, 503);
+
+  const health = await worker.fetch(new Request("https://shop.example.test/api/health"), env, testContext);
+  assert.equal(health.status, 200);
+});
