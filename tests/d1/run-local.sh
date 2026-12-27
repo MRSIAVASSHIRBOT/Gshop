@@ -9,7 +9,7 @@ DB_NAME="gshop-d1-migration-tests"
 WRANGLER=(npx --yes wrangler@4.177.0)
 
 run_d1() {
-  "\${WRANGLER[@]}" d1 execute "$DB_NAME" \
+  "${WRANGLER[@]}" d1 execute "$DB_NAME" \
     --config tests/d1/wrangler.toml \
     --local \
     --persist-to "$STATE_DIR" \
