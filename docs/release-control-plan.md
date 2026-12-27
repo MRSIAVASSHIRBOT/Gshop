@@ -39,3 +39,21 @@
 ## 5. Explicit non-actions in this PR
 
 This document does not change Cloudflare Pages deployment settings, Worker routes, Cron schedules, D1 data/schema, secrets, DNS, GitHub branch protection, or production deployments. Each remains a separately approved and independently verified operation.
+
+
+## 6. Read-only production baseline — 2026-12-27
+
+The following facts were verified through the connected GitHub and Cloudflare APIs. No production settings or data were changed.
+
+- Cloudflare Pages project `gshop` still has production deployments enabled, with `main` as its production branch. Preview deployments are enabled for all branches.
+- The canonical Production deployment is still based on main commit `a6e25c6e5e6394346a4c374d0d38504267abd9e7`, created on 2026-12-03. The current hardening branch produced a separate successful Preview deployment for commit `9eb38e2ada5e7a2dd9c36ae44487ac2ef9f756f3`; this is not a Production deployment.
+- The production Worker architecture was read successfully. The active deployment is at 100%; the Worker has no configured Cron schedule in the discovered relationships. Its D1 binding resolves to the production database named `gshop-db`.
+- A read-only query of the bound D1 schema found the existing order, order-item, payment, product, and variant tables. It found no inventory-reservation tables, no SQLite triggers, and no declared foreign-key constraints in the inspected schema.
+- GitHub currently reports `main.protected = false` and an empty repository-rulesets list. The connected integration did not expose branch-protection details beyond that metadata.
+
+### Consequences
+
+1. Do not merge this PR to `main` while Pages production deployments remain enabled unless the owner explicitly approves the release.
+2. Do not enable inventory reservations until the migration, expiry mechanism, and exact D1 rollback/concurrency tests are complete.
+3. The current lack of a Cron schedule means an expiry worker must be implemented and then separately configured before reservations can be enabled in Production.
+4. Production Worker source parity with the current main branch must be rechecked immediately before any Worker release; the deployed version is not inferred from the repository head.
