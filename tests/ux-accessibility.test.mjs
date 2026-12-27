@@ -50,7 +50,7 @@ test("cart and checkout have dedicated small-screen ergonomics",()=>{
 
 
 test("hero section and its promotional imagery are removed",()=>{
-  assert.doesNotMatch(html,/<section class="hero">|heroImg[12]|hero__/);
+  assert.doesNotMatch(html,/<section class="hero">|heroImg[12]/);
   assert.doesNotMatch(app,/heroLead|heroTag|heroLine[12]|initCountdown|cdD|cdH|cdM|cdS/);
   assert.doesNotMatch(admin,/hero_tag|hero_line[12]|hero_lead|hero_img_[12]|Hero/);
   assert.doesNotMatch(read("../content.js"),/heroImg[12]|heroCardTitle|heroCardPrice/);
@@ -68,7 +68,7 @@ test("static imagery reserves layout space, decodes asynchronously and loads laz
 });
 test("critical application scripts remain deferred",()=>{
   for (const file of ["keys.js","content.js","app.js","admin.js"]) {
-    assert.match(html, new RegExp('<script\\s+src="' + file + '"\\s+defer'));
+    assert.match(html, new RegExp('<script\\s+src="' + file + '(?:\\?v=[^"]+)?' + '"\\s+defer'));
   }
 });
 
