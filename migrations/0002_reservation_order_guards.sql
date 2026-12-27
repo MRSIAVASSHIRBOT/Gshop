@@ -14,7 +14,14 @@ BEGIN
     (NEW.transition_reason = 'zero_total' AND EXISTS (
       SELECT 1 FROM orders WHERE id = OLD.order_id AND total = 0
     ))
-    OR NEW.transition_reason = 'admin_confirmed'
+    OR (
+      NEW.transition_reason = 'admin_confirmed'
+      AND NOT EXISTS (
+        SELECT 1 FROM payments p
+        INNER JOIN orders o ON o.order_no = p.order_no
+        WHERE o.id = OLD.order_id AND p.status IN ('pending', 'review')
+      )
+    )
     OR EXISTS (
       SELECT 1 FROM payments p
       INNER JOIN orders o ON o.order_no = p.order_no

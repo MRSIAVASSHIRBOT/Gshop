@@ -1203,6 +1203,12 @@ export default {
               if (!reservation || !["reserved", "committed"].includes(reservation.state)) {
                 return jsonResponse({ error: "برای تأیید این سفارش رزرو معتبر موجودی وجود ندارد" }, 409, env, request);
               }
+              const unresolvedPayment = await env.DB.prepare(
+                "SELECT 1 AS unresolved FROM payments WHERE order_no = ? AND status IN ('pending', 'review') LIMIT 1"
+              ).bind(on).first();
+              if (unresolvedPayment) {
+                return jsonResponse({ error: "این سفارش پرداخت در انتظار یا نیازمند بررسی دارد؛ ابتدا وضعیت درگاه را تعیین تکلیف کنید" }, 409, env, request);
+              }
               if (reservation.state === "reserved") {
                 statements.push(env.DB.prepare(
                   "UPDATE inventory_reservations SET state='committed', transition_reason='admin_confirmed', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"

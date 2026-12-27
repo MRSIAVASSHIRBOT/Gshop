@@ -20,6 +20,11 @@ run_d1 --file tests/d1/base-schema.sql
 run_d1 --file migrations/0001_inventory_reservations.sql
 run_d1 --file migrations/0002_reservation_order_guards.sql
 run_d1 --file tests/d1/smoke-test.sql
+if run_d1 --command "UPDATE inventory_reservations SET state='committed', transition_reason='admin_confirmed' WHERE reservation_id = 'd1-admin-pending-payment'"; then
+  echo "Expected admin confirmation to be rejected while a payment is pending/review." >&2
+  exit 1
+fi
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'admin cannot confirm while gateway payment is unresolved', CASE WHEN (SELECT state FROM inventory_reservations WHERE reservation_id = 'd1-admin-pending-payment') = 'reserved' AND (SELECT status FROM orders WHERE id = 6) = 'pending' THEN 1 ELSE 0 END"
 run_d1 --file tests/d1/worker-seed.sql
 D1_STATE_DIR="$STATE_DIR" node tests/d1/worker-integration.mjs
 run_d1 --file tests/d1/worker-assertions.sql

@@ -14,7 +14,7 @@ const child = spawn("npx", [
   "--ip", "127.0.0.1",
   "--port", String(port),
   "--persist-to", stateDir
-], { stdio: ["ignore", "pipe", "pipe"] });
+], { stdio: ["ignore", "pipe", "pipe"], detached: process.platform !== "win32" });
 
 let output = "";
 child.stdout.on("data", chunk => { output += chunk.toString(); });
@@ -65,10 +65,18 @@ try {
   assert.ok(bodies.some(body => body.ok === true));
   process.stdout.write("Local Worker + D1 concurrent checkout integration passed.\n");
 } finally {
-  child.kill("SIGTERM");
+  const signalGroup = (signal) => {
+    try {
+      if (process.platform === "win32") child.kill(signal);
+      else process.kill(-child.pid, signal);
+    } catch (error) {
+      if (error.code !== "ESRCH") throw error;
+    }
+  };
+  signalGroup("SIGTERM");
   await Promise.race([
     new Promise(resolve => child.once("exit", resolve)),
     delay(5000)
   ]);
-  if (child.exitCode === null) child.kill("SIGKILL");
+  if (child.exitCode === null) signalGroup("SIGKILL");
 }

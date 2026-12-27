@@ -67,3 +67,12 @@ SELECT 'coupon use increments once with redemption',
        CASE WHEN (SELECT uses FROM coupons WHERE code = 'ONCE') = 1 THEN 1 ELSE 0 END;
 INSERT INTO orders (id, order_no, subtotal, coupon_code)
 VALUES (5, 'D1-COUPON-2', 150, 'ONCE');
+
+-- Admin confirmation must not bypass an unresolved gateway payment.
+INSERT INTO orders (id, order_no, total) VALUES (6, 'D1-ADMIN-PENDING-PAYMENT', 100);
+INSERT INTO payments (track_id, order_no, amount, status)
+VALUES ('d1-admin-pending', 'D1-ADMIN-PENDING-PAYMENT', 100, 'pending');
+INSERT INTO inventory_reservations (reservation_id, order_id)
+VALUES ('d1-admin-pending-payment', 6);
+INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
+VALUES ('d1-admin-pending-payment', 3, 1);
