@@ -372,3 +372,9 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 @media(max-width:700px){.storefront-hero{padding:28px 0 30px}.storefront-hero__layout{grid-template-columns:1fr;gap:22px}.storefront-hero__copy h1{font-size:clamp(39px,10vw,54px);margin-bottom:12px}.storefront-hero__lead{font-size:13px;line-height:1.9;margin-bottom:18px}.storefront-hero__steps{margin-top:22px;gap:8px}.storefront-hero__steps span{font-size:10px}.storefront-feature{display:grid;grid-template-columns:minmax(110px,.78fr) minmax(0,1.22fr);border-radius:19px}.storefront-feature__visual{min-height:0;aspect-ratio:1/1.2}.storefront-feature__details{padding:13px 12px;display:flex;flex-direction:column;justify-content:center}.storefront-feature__details h2{font-size:15px}.storefront-feature__details p{font-size:10px;min-height:0;margin-bottom:10px}.storefront-feature__bottom{align-items:flex-start;flex-direction:column;gap:8px;padding-top:9px}.storefront-feature__bottom strong{font-size:12px}.storefront-feature__bottom button{min-height:36px;font-size:10px;padding:0 10px}.storefront-feature__image-label{right:8px;bottom:8px;font-size:9px;padding:5px 8px}}
 @media(max-width:380px){.storefront-hero__steps{grid-template-columns:1fr;gap:8px}.storefront-hero__steps div{flex-direction:row;align-items:center;gap:9px}.storefront-feature{grid-template-columns:1fr}.storefront-feature__visual{aspect-ratio:16/10}.storefront-feature__details p{display:none}}
 @media(prefers-reduced-motion:reduce){.storefront-hero__primary{transition:none}}
+
+
+/* Do not display empty editorial/social slots when real brand imagery is unavailable. */
+.story__img[hidden],.instagram[hidden],.ig-item[hidden]{display:none!important}
+.foot__admin-link{padding:0;color:var(--dim);font:inherit;font-size:12px;text-align:right}
+.foot__admin-link:hover{color:var(--text);text-decoration:underline}
