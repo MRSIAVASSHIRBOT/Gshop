@@ -313,7 +313,7 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
   background:color-mix(in srgb,var(--ink-2) 72%,transparent);
 }
 @media(max-width:700px){
-  .aurora__blob{filter:blur(58px);opacity:.42;animation-duration:36s}
+  .aurora{opacity:.3}.aurora__blob{filter:blur(42px);opacity:.4;animation:none!important;will-change:auto}
   body::before{opacity:.28}
   body::after{opacity:.012}
   .nav,.sec .toolbar{
