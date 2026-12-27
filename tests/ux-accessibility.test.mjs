@@ -117,3 +117,14 @@ test("catalog filter toolbar is compact and uses a translucent glass surface",()
   assert.match(experience,/\.sec \.toolbar input\[type="text"\][\s\S]*?min-height:38px/);
   assert.match(experience,/\.sec \.toolbar \.chip\{[\s\S]*?min-height:36px/);
 });
+
+
+test("mobile visual effects avoid continuous GPU-heavy background animation",()=>{
+  assert.match(experience,/@media\(max-width:700px\)[\s\S]*?\.aurora__blob\{[^}]*animation:none!important/);
+  assert.match(experience,/backdrop-filter:blur\(12px\) saturate\(135%\)/);
+});
+
+test("global reduced-motion preference disables animation and smooth scrolling",()=>{
+  assert.match(experience,/@media\(prefers-reduced-motion:reduce\)[\s\S]*?animation-duration:\.01ms!important/);
+  assert.match(experience,/scroll-behavior:auto!important/);
+});
