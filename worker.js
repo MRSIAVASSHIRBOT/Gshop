@@ -23,7 +23,8 @@ const ORDER_STATUSES = ["pending", "confirmed", "shipped", "delivered", "cancell
 const ORDER_TRANSITIONS = {
   pending: ["confirmed", "cancelled"],
   confirmed: ["shipped", "cancelled"],
-  shipped: ["delivered", "cancelled"],
+  // After handoff to the carrier, cancellation requires a verified return workflow.
+  shipped: ["delivered"],
   delivered: [],
   cancelled: []
 };
@@ -535,31 +536,109 @@ function getVariantStockMap(variants) {
 }
 
 async function applyStockChange(env, orderId, direction) {
+  if (direction !== "increment") throw new Error("Direct inventory decrements are disabled; use a reservation");
   const { results: items } = await env.DB.prepare(
     "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
   ).bind(orderId).all();
 
   if (!items.length) return;
-
-  const statements = items.map(item => {
-    if (direction === "decrement") {
-      return env.DB.prepare(
-        "UPDATE variants SET stock = MAX(0, stock - ?) WHERE product_id = ? AND color = ? AND size = ?"
-      ).bind(item.qty, item.product_id, item.color, item.size);
-    } else {
-      return env.DB.prepare(
-        "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
-      ).bind(item.qty, item.product_id, item.color, item.size);
-    }
-  });
-
+  const statements = items.map(item => env.DB.prepare(
+    "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
+  ).bind(item.qty, item.product_id, item.color, item.size));
   await env.DB.batch(statements);
+}
+
+async function releasePendingOrderReservation(env, orderNo, reason) {
+  const reservation = await env.DB.prepare(
+    "SELECT state FROM inventory_reservations WHERE reservation_id = ?"
+  ).bind(orderNo).first();
+  if (!reservation || reservation.state !== "reserved") return false;
+
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE inventory_reservations SET state='released', transition_reason=?, updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+    ).bind(reason, orderNo),
+    env.DB.prepare(
+      "UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'"
+    ).bind(orderNo)
+  ]);
+  return true;
+}
+
+/**
+ * Build a transactional reservation for a legacy pending order that predates
+ * the reservation ledger. D1 triggers enforce variant existence and stock.
+ * The caller must put verified-payment/admin authorization before these
+ * statements in the same D1 batch.
+ */
+async function buildLegacyReservationStatements(env, orderNo, orderId, transitionReason) {
+  const { results: items } = await env.DB.prepare(
+    "SELECT oi.qty, v.id AS variant_id FROM order_items oi LEFT JOIN variants v ON v.product_id = oi.product_id AND v.color = oi.color AND v.size = oi.size WHERE oi.order_id = ? ORDER BY oi.id"
+  ).bind(orderId).all();
+
+  if (!items.length) throw new Error("legacy_order_inventory_invalid");
+  const quantitiesByVariant = new Map();
+  for (const item of items) {
+    const variantId = Number(item.variant_id);
+    const quantity = Number(item.qty);
+    if (!Number.isSafeInteger(variantId) || !Number.isSafeInteger(quantity) || quantity <= 0) {
+      throw new Error("legacy_order_inventory_invalid");
+    }
+    const combined = (quantitiesByVariant.get(variantId) || 0) + quantity;
+    if (!Number.isSafeInteger(combined)) throw new Error("legacy_order_inventory_invalid");
+    quantitiesByVariant.set(variantId, combined);
+  }
+  const normalizedItems = [...quantitiesByVariant.entries()].map(([variantId, quantity]) => ({ variantId, quantity }));
+
+  return [
+    env.DB.prepare(
+      "INSERT INTO inventory_reservations (reservation_id, order_id, expires_at) VALUES (?, ?, datetime('now', '+60 minutes'))"
+    ).bind(orderNo, orderId),
+    ...normalizedItems.map(item => env.DB.prepare(
+      "INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity) VALUES (?, ?, ?)"
+    ).bind(orderNo, item.variantId, item.quantity)),
+    env.DB.prepare(
+      "UPDATE inventory_reservations SET state='committed', transition_reason=?, updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+    ).bind(transitionReason, orderNo)
+  ];
+}
+
+async function expireReservation(env, reservation) {
+  const results = await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE inventory_reservations SET state='expired', transition_reason='reservation_timeout', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved' AND expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now')"
+    ).bind(reservation.reservation_id),
+    env.DB.prepare(
+      "UPDATE payments SET status='review' WHERE order_no = ? AND status='pending'"
+    ).bind(reservation.order_no),
+    env.DB.prepare(
+      "UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending' AND EXISTS (SELECT 1 FROM inventory_reservations WHERE reservation_id = ? AND state='expired')"
+    ).bind(reservation.order_no, reservation.reservation_id)
+  ]);
+  return Number(results[0]?.meta?.changes || 0) > 0;
 }
 
 // ==========================================
 // 7. Main Fetch Handler
 // ==========================================
 export default {
+  async scheduled(controller, env) {
+    const { results } = await env.DB.prepare(
+      "SELECT r.reservation_id, o.order_no FROM inventory_reservations r INNER JOIN orders o ON o.id = r.order_id WHERE r.state='reserved' AND r.expires_at IS NOT NULL AND datetime(r.expires_at) <= datetime('now') ORDER BY r.expires_at LIMIT 50"
+    ).all();
+    let expired = 0;
+    let failed = 0;
+    for (const reservation of results) {
+      try {
+        if (await expireReservation(env, reservation)) expired++;
+      } catch (error) {
+        failed++;
+        console.error("reservation_expiry_failed", String(error?.message || "unknown"));
+      }
+    }
+    console.log("reservation_expiry_complete", JSON.stringify({ scanned: results.length, expired, failed, cron: controller?.cron || "manual" }));
+  },
+
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
@@ -571,6 +650,24 @@ export default {
       return new Response(null, { 
         headers: { ...getCorsHeaders(request, env), ...securityHeaders } 
       });
+    }
+
+    const maintenanceMode = String(env.COMMERCE_MAINTENANCE_MODE || "").toLowerCase() === "true";
+    const adminMutation = path.startsWith("/api/admin/") &&
+      ["POST", "PATCH", "DELETE"].includes(method) &&
+      !["/api/admin/login", "/api/admin/logout"].includes(path);
+    const commerceMutation =
+      (path === "/api/orders" && method === "POST") ||
+      (path.startsWith("/api/payment/") && ["GET", "POST"].includes(method)) ||
+      adminMutation;
+    if (maintenanceMode && commerceMutation) {
+      return jsonResponse(
+        { error: "فروشگاه موقتاً در حال به‌روزرسانی امن است؛ چند دقیقهٔ دیگر دوباره تلاش کنید." },
+        503,
+        env,
+        request,
+        { "Retry-After": "120" }
+      );
     }
 
     let body = {};
@@ -714,23 +811,20 @@ export default {
         let subtotal = 0; const verifiedItems = [];
         for (const item of normalizedItems) {
           const { productId, qty, color, size } = item;
-          const variant = await env.DB.prepare("SELECT stock, extra_price FROM variants WHERE product_id = ? AND color = ? AND size = ?").bind(productId, color, size).first();
+          const variant = await env.DB.prepare("SELECT id, stock, extra_price FROM variants WHERE product_id = ? AND color = ? AND size = ?").bind(productId, color, size).first();
           if (!variant || variant.stock < qty) return jsonResponse({ error: `موجودی محصول «${item.name || "انتخاب‌شده"}» کافی نیست` }, 400, env, request);
           const product = await env.DB.prepare("SELECT name, price FROM products WHERE id = ? AND active = 1").bind(productId).first();
           if (!product) return jsonResponse({ error: "یکی از محصولات نامعتبر است" }, 400, env, request);
           const realPrice = product.price + (variant.extra_price || 0);
           subtotal += realPrice * qty;
-          verifiedItems.push({ productId, name: product.name, color, size, qty, price: realPrice });
+          verifiedItems.push({ productId, variantId: variant.id, name: product.name, color, size, qty, price: realPrice });
         }
         let discount = 0, appliedCoupon = null;
         if (couponCode) {
           const coupon = await env.DB.prepare("SELECT * FROM coupons WHERE code = ? AND active = 1").bind(couponCode).first();
           if (coupon && (!coupon.expires_at || new Date(coupon.expires_at) >= new Date()) && (!coupon.min_total || subtotal >= coupon.min_total)) {
-            const updateResult = await env.DB.prepare("UPDATE coupons SET uses = uses + 1 WHERE code = ? AND active = 1 AND (max_uses IS NULL OR uses < max_uses)").bind(couponCode).run();
-            if (updateResult.meta.changes > 0) {
-              appliedCoupon = coupon.code;
-              discount = coupon.type === "percent" ? Math.min(Math.round(subtotal * coupon.value / 100), subtotal) : Math.min(coupon.value, subtotal);
-            } else { return jsonResponse({ error: "ظرفیت کد تخفیف تکمیل شده است" }, 400, env, request); }
+            appliedCoupon = coupon.code;
+            discount = coupon.type === "percent" ? Math.min(Math.round(subtotal * coupon.value / 100), subtotal) : Math.min(coupon.value, subtotal);
           }
         }
         const settings = await getSettings(env), afterDiscount = Math.max(0, subtotal - discount);
@@ -741,12 +835,29 @@ export default {
           else shippingCost = parseInt(settings.shipping_other) || 55000;
         }
         const total = afterDiscount + shippingCost, orderNo = generateOrderNumber(), orderDate = new Date().toLocaleString("fa-IR");
-        const orderInsert = await env.DB.prepare(`INSERT INTO orders (order_no, name, phone, email, address, city, postal_code, note, subtotal, discount, shipping, coupon_code, total, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`).bind(orderNo, name, phone, email, `${province} - ${city} - ${address}`, city, postalCode, note, subtotal, discount, shippingCost, appliedCoupon, total).run();
-        const orderId = orderInsert.meta.last_row_id;
-        const itemStatements = verifiedItems.map(item => env.DB.prepare("INSERT INTO order_items (order_id, product_id, name, color, size, qty, price) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(orderId, item.productId, item.name, item.color, item.size, item.qty, item.price));
-        await env.DB.batch(itemStatements);
+        const reservationStatements = [
+          env.DB.prepare(`INSERT INTO orders (order_no, name, phone, email, address, city, postal_code, note, subtotal, discount, shipping, coupon_code, total, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`).bind(orderNo, name, phone, email, `${province} - ${city} - ${address}`, city, postalCode, note, subtotal, discount, shippingCost, appliedCoupon, total),
+          ...(appliedCoupon ? [env.DB.prepare("INSERT INTO coupon_redemptions (order_id, coupon_code) SELECT id, ? FROM orders WHERE order_no = ?").bind(appliedCoupon, orderNo)] : []),
+          ...verifiedItems.map(item => env.DB.prepare("INSERT INTO order_items (order_id, product_id, name, color, size, qty, price) SELECT id, ?, ?, ?, ?, ?, ? FROM orders WHERE order_no = ?").bind(item.productId, item.name, item.color, item.size, item.qty, item.price, orderNo)),
+          env.DB.prepare("INSERT INTO inventory_reservations (reservation_id, order_id, expires_at) SELECT ?, id, datetime('now', '+60 minutes') FROM orders WHERE order_no = ?").bind(orderNo, orderNo),
+          ...verifiedItems.map(item => env.DB.prepare("INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity) VALUES (?, ?, ?)").bind(orderNo, item.variantId, item.qty))
+        ];
+        if (total === 0) {
+          reservationStatements.push(
+            env.DB.prepare("UPDATE inventory_reservations SET state = 'committed', transition_reason = 'zero_total', updated_at = datetime('now') WHERE reservation_id = ? AND state = 'reserved'").bind(orderNo),
+            env.DB.prepare("UPDATE orders SET status = 'confirmed', updated_at = datetime('now') WHERE order_no = ? AND status = 'pending'").bind(orderNo)
+          );
+        }
+        try {
+          await env.DB.batch(reservationStatements);
+        } catch (error) {
+          const reason = String(error?.message || "");
+          if (/inventory_insufficient_stock|inventory_reservation_not_active|coupon_not_available/.test(reason)) {
+            return jsonResponse({ error: "موجودی یا ظرفیت کد تخفیف هنگام ثبت سفارش تغییر کرد؛ سبد را تازه‌سازی کنید" }, 409, env, request);
+          }
+          throw error;
+        }
         ctx.waitUntil(sendTelegramMessage(env, generateTelegramOrderMessage({ orderNo, name, phone, province, city, postal: postalCode, address, subtotal, discount, couponCode: appliedCoupon, shipping: shippingCost, total, totalQty: verifiedItems.reduce((sum, i) => sum + i.qty, 0), date: orderDate }, verifiedItems)).catch(() => {}));
-        if (total === 0) { await env.DB.prepare("UPDATE orders SET status = 'confirmed' WHERE order_no = ?").bind(orderNo).run(); await applyStockChange(env, orderId, "decrement"); }
         return jsonResponse({ ok: true, orderNo, subtotal, discount, shipping: shippingCost, total, items: verifiedItems, paymentEnabled: total > 0 && (!!env.ZIBAL_MERCHANT || !!env.DIGIPAY_CLIENT_ID) }, 200, env, request);
       }
 
@@ -768,9 +879,19 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const reservation = await env.DB.prepare("SELECT state, CASE WHEN expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now') THEN 1 ELSE 0 END AS expired FROM inventory_reservations WHERE reservation_id = ?").bind(orderNo).first();
+        if (reservation?.state !== "reserved" || reservation.expired) return jsonResponse({ error: "مهلت رزرو موجودی تمام شده است؛ لطفاً سفارش تازه‌ای ثبت کنید" }, 409, env, request);
+        const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
+        if (previousPayment && ["pending", "review"].includes(previousPayment.status)) return jsonResponse({ error: "پرداخت قبلی هنوز تعیین تکلیف نشده است؛ از ایجاد پرداخت دوم خودداری کنید" }, 409, env, request);
         const zibalReq = await fetch(URL_ZIBAL_REQ, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, amount: Math.round(order.total * 10), callbackUrl: `${url.origin}/api/payment/verify`, description: `سفارش ${orderNo}`, orderId: orderNo, mobile: order.phone }) });
         const zibalRes = await zibalReq.json();
-        if (zibalRes.result !== 100) return jsonResponse({ error: `خطا: ${zibalRes.message || zibalRes.result}` }, 500, env, request);
+        if (zibalRes.result !== 100) {
+          await releasePendingOrderReservation(env, orderNo, "zibal_request_rejected");
+          return jsonResponse({ error: `خطا: ${zibalRes.message || zibalRes.result}` }, 502, env, request);
+        }
+        if (!zibalRes.trackId || !/^[0-9]{1,32}$/.test(String(zibalRes.trackId))) {
+          return jsonResponse({ error: "شناسه پرداخت زیبال معتبر نیست؛ سفارش برای بررسی حفظ شد" }, 502, env, request);
+        }
         const trackId = String(zibalRes.trackId);
         await env.DB.prepare("INSERT OR REPLACE INTO payments (track_id, order_no, amount, status, created_at) VALUES (?, ?, ?, 'pending', datetime('now'))").bind(trackId, orderNo, order.total).run();
         return jsonResponse({ ok: true, paymentUrl: URL_ZIBAL_START + trackId }, 200, env, request);
@@ -778,24 +899,101 @@ export default {
 
       if (path === "/api/payment/verify" && method === "GET") {
         const trackId = url.searchParams.get("trackId"), success = url.searchParams.get("success");
-        if (!trackId) return Response.redirect(`${siteUrl}/?payment=invalid`, 302);
+        if (!trackId) return Response.redirect(siteUrl + "/?payment=invalid", 302);
         const payment = await env.DB.prepare("SELECT * FROM payments WHERE track_id = ?").bind(trackId).first();
-        if (!payment) return Response.redirect(`${siteUrl}/?payment=invalid`, 302);
-        if (success !== "1") { await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId).run(); return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302); }
-        const verifyReq = await fetch(URL_ZIBAL_VERIFY, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, trackId: parseInt(trackId) }) });
-        const verifyRes = await verifyReq.json();
-        if (verifyRes.result !== 100 || Number(verifyRes.amount) !== Math.round(payment.amount * 10)) { await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId).run(); return Response.redirect(`${siteUrl}/?payment=failed&order=${payment.order_no}`, 302); }
-        const updatePayment = await env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, card_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.refNumber || ""), String(verifyRes.cardNumber || ""), trackId).run();
-        if (updatePayment.meta.changes > 0) {
-          const updateOrder = await env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no).run();
-          if (updateOrder.meta.changes > 0) {
-            const orderInfo = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?").bind(payment.order_no).first();
-            if (orderInfo) await applyStockChange(env, orderInfo.id, "decrement");
-            const fullOrder = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(payment.order_no).first();
-            if (fullOrder) ctx.waitUntil(sendTelegramMessage(env, `✅ <b>پرداخت موفق زیبال</b>\n\n🆔 <code>${escapeHtml(fullOrder.order_no)}</code>\n👤 ${escapeHtml(fullOrder.name)}\n💳 مبلغ: <b>${formatMoney(fullOrder.total)} تومان</b>\n🔢 پیگیری: <code>${escapeHtml(verifyRes.refNumber || "-")}</code>`).catch(() => {}));
-          }
+        if (!payment) return Response.redirect(siteUrl + "/?payment=invalid", 302);
+        if (payment.status === "verified") return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(payment.order_no), 302);
+        if (payment.status !== "pending") return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        if (success !== "1") {
+          return Response.redirect(siteUrl + "/?payment=failed&order=" + encodeURIComponent(payment.order_no), 302);
         }
-        return Response.redirect(`${siteUrl}/?payment=success&order=${payment.order_no}`, 302);
+
+        const verifyReq = await fetch(URL_ZIBAL_VERIFY, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, trackId: parseInt(trackId) })
+        });
+        if (!verifyReq.ok) throw new Error("پاسخ تأیید زیبال قابل اعتماد نیست");
+        const verifyRes = await verifyReq.json();
+        const reservation = await env.DB.prepare(
+          "SELECT state, CASE WHEN expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now') THEN 1 ELSE 0 END AS expired FROM inventory_reservations WHERE reservation_id = ?"
+        ).bind(payment.order_no).first();
+
+        if (verifyRes.result === 202) {
+          if (!reservation) {
+            await env.DB.batch([
+              env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId),
+              env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no)
+            ]);
+          } else if (reservation.state === "reserved" && !reservation.expired) {
+            await env.DB.batch([
+              env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='pending'").bind(trackId),
+              env.DB.prepare("UPDATE inventory_reservations SET state='released', transition_reason='provider_failed', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(payment.order_no),
+              env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no)
+            ]);
+          } else if (reservation.state === "reserved" && reservation.expired) {
+            await expireReservation(env, { reservation_id: payment.order_no, order_no: payment.order_no });
+            await env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status='review'").bind(trackId).run();
+          } else if (["expired", "released"].includes(reservation.state)) {
+            await env.DB.batch([
+              env.DB.prepare("UPDATE payments SET status='failed' WHERE track_id = ? AND status IN ('pending','review')").bind(trackId),
+              env.DB.prepare("UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no)
+            ]);
+          } else {
+            await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+            return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+          }
+          return Response.redirect(siteUrl + "/?payment=failed&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+
+        if (verifyRes.result !== 100 || Number(verifyRes.amount) !== Math.round(payment.amount * 10)) {
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+
+        const order = await env.DB.prepare("SELECT id, status FROM orders WHERE order_no = ?").bind(payment.order_no).first();
+        if (!order || order.status !== "pending") {
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+
+        if (reservation?.state === "reserved" && reservation.expired) {
+          await expireReservation(env, { reservation_id: payment.order_no, order_no: payment.order_no });
+          await env.DB.prepare(
+            "UPDATE payments SET status='review', ref_number=?, card_number=?, verified_at=datetime('now') WHERE track_id=? AND status='review'"
+          ).bind(String(verifyRes.refNumber || ""), String(verifyRes.cardNumber || ""), trackId).run();
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+        if (reservation && reservation.state !== "reserved") {
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+
+        try {
+          const statements = [
+            env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, card_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.refNumber || ""), String(verifyRes.cardNumber || ""), trackId),
+            ...(reservation
+              ? [env.DB.prepare("UPDATE inventory_reservations SET state='committed', transition_reason='payment_verified', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(payment.order_no)]
+              : await buildLegacyReservationStatements(env, payment.order_no, order.id, "payment_verified")),
+            env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(payment.order_no)
+          ];
+          const results = await env.DB.batch(statements);
+          if (results[0]?.meta?.changes === 0) {
+            const latest = await env.DB.prepare("SELECT status FROM payments WHERE track_id = ?").bind(trackId).first();
+            if (latest?.status !== "verified") throw new Error("payment_state_conflict");
+          }
+        } catch (error) {
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(trackId).run();
+          if (String(error?.message || "").includes("legacy_order_inventory_invalid")) console.error("legacy_payment_inventory_reconciliation_required");
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(payment.order_no), 302);
+        }
+
+        const fullOrder = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(payment.order_no).first();
+        if (fullOrder) {
+          const message = "✅ <b>پرداخت موفق زیبال</b>\n\n🆔 <code>" + escapeHtml(fullOrder.order_no) + "</code>\n👤 " + escapeHtml(fullOrder.name) + "\n💳 مبلغ: <b>" + formatMoney(fullOrder.total) + " تومان</b>\n🔢 پیگیری: <code>" + escapeHtml(verifyRes.refNumber || "-") + "</code>";
+          ctx.waitUntil(sendTelegramMessage(env, message).catch(() => {}));
+        }
+        return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(payment.order_no), 302);
       }
 
       if ((path === "/api/payment/digipay/request" || path === "/api/payment/snapp/request") && method === "POST") {
@@ -803,11 +1001,18 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const reservation = await env.DB.prepare("SELECT state, CASE WHEN expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now') THEN 1 ELSE 0 END AS expired FROM inventory_reservations WHERE reservation_id = ?").bind(orderNo).first();
+        if (reservation?.state !== "reserved" || reservation.expired) return jsonResponse({ error: "مهلت رزرو موجودی تمام شده است؛ لطفاً سفارش تازه‌ای ثبت کنید" }, 409, env, request);
+        const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
+        if (previousPayment && ["pending", "review"].includes(previousPayment.status)) return jsonResponse({ error: "پرداخت قبلی هنوز تعیین تکلیف نشده است؛ از ایجاد پرداخت دوم خودداری کنید" }, 409, env, request);
         try {
           const accessToken = await getDigipayAccessToken(env);
           const ticketReq = await fetch(URL_DIGIPAY_TICKET, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}`, "Agent": "WEB", "Digipay-Version": "2022-02-02" }, body: JSON.stringify({ amount: Math.round(order.total * 10), cellNumber: order.phone, providerId: orderNo, callbackUrl: `${url.origin}/api/payment/digipay/verify` }) });
           const ticketRes = await readDigipayJsonResponse(ticketReq);
-          if (!ticketRes.result || ticketRes.result.status !== 0) throw new Error("خطا در ایجاد تیکت دیجی‌پی");
+          if (!ticketRes.result || ticketRes.result.status !== 0) {
+            await releasePendingOrderReservation(env, orderNo, "digipay_ticket_rejected");
+            return jsonResponse({ error: "دیجی‌پی درخواست ساخت تیکت را نپذیرفت؛ رزرو موجودی آزاد شد" }, 502, env, request);
+          }
           const trackId = ticketRes.ticket || ticketRes.trackingCode;
           if (!trackId) throw new Error("کد رهگیری از دیجی‌پی دریافت نشد");
           await env.DB.prepare("INSERT OR REPLACE INTO payments (track_id, order_no, amount, status, created_at) VALUES (?, ?, ?, 'pending', datetime('now'))").bind(trackId, orderNo, order.total).run();
@@ -824,11 +1029,13 @@ export default {
         const payment = await env.DB.prepare("SELECT * FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(providerId).first();
         if (!payment || String(payment.order_no) !== providerId) return Response.redirect(siteUrl + "/?payment=invalid", 302);
         if (payment.status === "verified") return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(providerId), 302);
-        if (payment.status !== "pending") return Response.redirect(siteUrl + "/?payment=failed&order=" + encodeURIComponent(providerId), 302);
+        if (payment.status !== "pending") {
+          const state = payment.status === "review" ? "review" : "failed";
+          return Response.redirect(siteUrl + "/?payment=" + state + "&order=" + encodeURIComponent(providerId), 302);
+        }
 
         if (result !== "SUCCESS") {
           // A negative callback is not proof that the provider rejected this payment.
-          // Keep the order retryable until the provider confirms a terminal state.
           return Response.redirect(siteUrl + "/?payment=failed&order=" + encodeURIComponent(providerId), 302);
         }
 
@@ -853,46 +1060,41 @@ export default {
           if (String(verifyRes.providerId ?? "") !== providerId) throw new Error("شناسه سفارش در پاسخ تأیید دیجی‌پی مطابقت ندارد");
           if (!Number.isFinite(Number(verifyRes.amount)) || Number(verifyRes.amount) !== expectedAmount) throw new Error("مبلغ تأییدشده با سفارش مطابقت ندارد");
 
-          const updatePayment = await env.DB.prepare(
-            "UPDATE payments SET status='verified', ref_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'"
-          ).bind(String(verifyRes.rrn || trackingCode), payment.track_id).run();
+          const order = await env.DB.prepare("SELECT id, status FROM orders WHERE order_no = ?").bind(providerId).first();
+          if (!order || order.status !== "pending") throw new Error("legacy_order_not_pending");
+          const reservation = await env.DB.prepare(
+            "SELECT state, CASE WHEN expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now') THEN 1 ELSE 0 END AS expired FROM inventory_reservations WHERE reservation_id = ?"
+          ).bind(providerId).first();
 
-          if (updatePayment.meta.changes === 0) {
-            const latest = await env.DB.prepare("SELECT status FROM payments WHERE track_id = ?").bind(payment.track_id).first();
-            if (latest?.status === "verified") return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(providerId), 302);
-            throw new Error("وضعیت پرداخت هم‌زمان تغییر کرده است");
+          if (reservation?.state === "reserved" && reservation.expired) {
+            await expireReservation(env, { reservation_id: providerId, order_no: providerId });
+            await env.DB.prepare(
+              "UPDATE payments SET status='review', ref_number=?, verified_at=datetime('now') WHERE track_id=? AND status='review'"
+            ).bind(String(verifyRes.rrn || trackingCode), payment.track_id).run();
+            return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(providerId), 302);
           }
+          if (reservation && reservation.state !== "reserved") throw new Error("inventory_reservation_not_active");
 
-          const updateOrder = await env.DB.prepare(
-            "UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'"
-          ).bind(providerId).run();
-
-          if (updateOrder.meta.changes > 0) {
-            const orderInfo = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?").bind(providerId).first();
-            if (orderInfo) await applyStockChange(env, orderInfo.id, "decrement");
-
-            const fullOrder = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(providerId).first();
-            if (fullOrder) {
-              const telegramText =
-                "✅ <b>پرداخت موفق دیجی‌پی</b>\n\n" +
-                "🆔 <code>" + escapeHtml(fullOrder.order_no) + "</code>\n" +
-                "👤 " + escapeHtml(fullOrder.name) + "\n" +
-                "💳 مبلغ: <b>" + formatMoney(fullOrder.total) + " تومان</b>\n" +
-                "🔢 پیگیری: <code>" + escapeHtml(verifyRes.rrn || trackingCode) + "</code>";
-              const notification = sendTelegramMessage(env, telegramText).then(sent => {
-                if (!sent) console.error("Digipay payment verified, but Telegram notification was not delivered", { orderNo: providerId });
-              }).catch(error => {
-                console.error("Digipay Telegram notification failed", { orderNo: providerId, error: String(error?.message || error).slice(0, 160) });
-              });
-              ctx.waitUntil(notification);
-            }
-          }
-
-          return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(providerId), 302);
-        } catch {
-          ctx.waitUntil(logAudit(env, "digipay_verify_error", providerId, { reason_code: "digipay_verify_failed" }, request, ctx));
-          return Response.redirect(siteUrl + "/?payment=failed&order=" + encodeURIComponent(providerId), 302);
+          const statements = [
+            env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.rrn || trackingCode), payment.track_id),
+            ...(reservation
+              ? [env.DB.prepare("UPDATE inventory_reservations SET state='committed', transition_reason='payment_verified', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(providerId)]
+              : await buildLegacyReservationStatements(env, providerId, order.id, "payment_verified")),
+            env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(providerId)
+          ];
+          await env.DB.batch(statements);
+        } catch (error) {
+          await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(payment.track_id).run();
+          if (String(error?.message || "").includes("legacy_order_inventory_invalid")) console.error("legacy_payment_inventory_reconciliation_required");
+          return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(providerId), 302);
         }
+
+        const fullOrder = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(providerId).first();
+        if (fullOrder) {
+          const message = "✅ <b>پرداخت موفق دیجی‌پی</b>\n\n🆔 <code>" + escapeHtml(fullOrder.order_no) + "</code>\n👤 " + escapeHtml(fullOrder.name) + "\n💳 مبلغ: <b>" + formatMoney(fullOrder.total) + " تومان</b>\n🔢 پیگیری: <code>" + escapeHtml(verifyRes.rrn || trackingCode) + "</code>";
+          ctx.waitUntil(sendTelegramMessage(env, message).catch(() => {}));
+        }
+        return Response.redirect(siteUrl + "/?payment=success&order=" + encodeURIComponent(providerId), 302);
       }
 
       if (path === "/api/admin/login" && method === "POST") {
@@ -1112,23 +1314,76 @@ export default {
 
           const statements = [];
           const statusChanged = nextStatus !== old.status;
-          if (statusChanged && ((old.status === "pending" && nextStatus === "confirmed") ||
-              (nextStatus === "cancelled" && ["confirmed", "shipped", "delivered"].includes(old.status)))) {
-            const { results: items } = await env.DB.prepare(
-              "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
-            ).bind(old.id).all();
-            for (const item of items) {
-              const stockSql = nextStatus === "confirmed"
-                ? "UPDATE variants SET stock = MAX(0, stock - ?) WHERE product_id = ? AND color = ? AND size = ? AND EXISTS (SELECT 1 FROM orders WHERE order_no = ? AND status = ?)"
-                : "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ? AND EXISTS (SELECT 1 FROM orders WHERE order_no = ? AND status = ?)";
-              statements.push(env.DB.prepare(stockSql).bind(item.qty, item.product_id, item.color, item.size, on, old.status));
+          if (statusChanged && (
+            (old.status === "pending" && ["confirmed", "cancelled"].includes(nextStatus)) ||
+            (old.status === "confirmed" && nextStatus === "cancelled")
+          )) {
+            const reservation = await env.DB.prepare(
+              "SELECT state, CASE WHEN expires_at IS NOT NULL AND datetime(expires_at) <= datetime('now') THEN 1 ELSE 0 END AS expired FROM inventory_reservations WHERE reservation_id = ?"
+            ).bind(on).first();
+
+            if (old.status === "pending" && nextStatus === "confirmed") {
+              const unresolvedPayment = await env.DB.prepare(
+                "SELECT 1 AS unresolved FROM payments WHERE order_no = ? AND status IN ('pending', 'review') LIMIT 1"
+              ).bind(on).first();
+              if (unresolvedPayment) {
+                return jsonResponse({ error: "این سفارش پرداخت در انتظار یا نیازمند بررسی دارد؛ ابتدا وضعیت درگاه را تعیین تکلیف کنید" }, 409, env, request);
+              }
+              if (!reservation) {
+                try {
+                  statements.push(...await buildLegacyReservationStatements(env, on, old.id, "admin_confirmed"));
+                } catch {
+                  return jsonResponse({ error: "برای سفارش قدیمی، تنوع محصول یا موجودی کافی پیدا نشد؛ سفارش نیازمند بررسی دستی است" }, 409, env, request);
+                }
+              } else if (reservation.state === "reserved" && reservation.expired) {
+                return jsonResponse({ error: "مهلت رزرو این سفارش تمام شده است؛ برای جلوگیری از فروش تکراری، سفارش تازه ثبت کنید" }, 409, env, request);
+              } else if (!["reserved", "committed"].includes(reservation.state)) {
+                return jsonResponse({ error: "وضعیت رزرو اجازهٔ تأیید این سفارش را نمی‌دهد" }, 409, env, request);
+              } else if (reservation.state === "reserved") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='committed', transition_reason='admin_confirmed', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+                ).bind(on));
+              }
+            } else if (old.status === "pending" && nextStatus === "cancelled") {
+              if (reservation && reservation.state === "reserved") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='released', transition_reason='admin_cancelled', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+                ).bind(on));
+              } else if (reservation && !["released", "expired"].includes(reservation.state)) {
+                return jsonResponse({ error: "وضعیت رزرو اجازهٔ لغو این سفارش را نمی‌دهد" }, 409, env, request);
+              }
+            } else if (old.status === "confirmed" && nextStatus === "cancelled") {
+              if (reservation?.state === "committed") {
+                statements.push(env.DB.prepare(
+                  "UPDATE inventory_reservations SET state='restocked', transition_reason='admin_cancelled_before_shipment', updated_at=datetime('now') WHERE reservation_id = ? AND state='committed'"
+                ).bind(on));
+              } else if (reservation && reservation.state !== "restocked") {
+                return jsonResponse({ error: "وضعیت رزرو اجازهٔ بازگرداندن موجودی را نمی‌دهد" }, 409, env, request);
+              } else if (!reservation) {
+                const { results: items } = await env.DB.prepare(
+                  "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
+                ).bind(old.id).all();
+                for (const item of items) {
+                  statements.push(env.DB.prepare(
+                    "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
+                  ).bind(item.qty, item.product_id, item.color, item.size));
+                }
+              }
             }
           }
           statements.push(env.DB.prepare(
             "UPDATE orders SET status = ?, tracking_no = COALESCE(?, tracking_no), updated_at = datetime('now') WHERE order_no = ? AND status = ?"
           ).bind(nextStatus, tracking_no ? sanitize(tracking_no, 50) : null, on, old.status));
 
-          const results = await env.DB.batch(statements);
+          let results;
+          try {
+            results = await env.DB.batch(statements);
+          } catch (error) {
+            if (/inventory_insufficient_stock|inventory_variant_missing|legacy_order_inventory_invalid|inventory_reservation_not_active|inventory_reservation_expired/.test(String(error?.message || ""))) {
+              return jsonResponse({ error: "موجودی یا وضعیت پرداخت هنگام تأیید تغییر کرده است؛ سفارش نیازمند بررسی است" }, 409, env, request);
+            }
+            throw error;
+          }
           if (results[results.length - 1]?.meta?.changes === 0) {
             return jsonResponse({ error: "وضعیت سفارش هم‌زمان تغییر کرده است؛ فهرست را تازه‌سازی کنید" }, 409, env, request);
           }
@@ -1145,9 +1400,13 @@ export default {
         }
 
         if (/^\/api\/admin\/orders\/[^/]+$/.test(path) && method === "DELETE") {
-          const on = decodeURIComponent(path.split("/").pop()), o = await env.DB.prepare("SELECT id, status FROM orders WHERE order_no = ?").bind(on).first();
-          if (o) { if (["confirmed", "shipped", "delivered"].includes(o.status)) await applyStockChange(env, o.id, "increment"); await env.DB.batch([env.DB.prepare("DELETE FROM order_items WHERE order_id = ?").bind(o.id), env.DB.prepare("DELETE FROM order_notes WHERE order_id = ?").bind(o.id), env.DB.prepare("DELETE FROM orders WHERE id = ?").bind(o.id), env.DB.prepare("DELETE FROM payments WHERE order_no = ?").bind(on)]); }
-          return jsonResponse({ ok: true }, 200, env, request);
+          const on = decodeURIComponent(path.split("/").pop());
+          const order = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?").bind(on).first();
+          if (!order) return jsonResponse({ error: "سفارش یافت نشد" }, 404, env, request);
+          // Orders are financial and inventory records; hard deletion destroys reconciliation history.
+          return jsonResponse({
+            error: "حذف دائمی سفارش غیرفعال است؛ برای حفظ سوابق مالی و موجودی از بایگانی استفاده کنید"
+          }, 409, env, request);
         }
 
         if (path === "/api/admin/stock" && method === "PATCH") {

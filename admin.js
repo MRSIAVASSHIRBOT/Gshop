@@ -961,6 +961,14 @@ function renderOrdersList(el, orders) {
     { v:'cancelled', l:'لغو شده', c:'cancelled' },
   ];
 
+  const ORDER_NEXT_STATUSES = {
+    pending: ['confirmed', 'cancelled'],
+    confirmed: ['shipped', 'cancelled'],
+    shipped: ['delivered'],
+    delivered: [],
+    cancelled: [],
+  };
+
   el.innerHTML = orders.map(o => {
     const st = STATUSES.find(s => s.v === o.status) || STATUSES[0];
     const d = new Date(o.created_at);
@@ -973,7 +981,9 @@ function renderOrdersList(el, orders) {
       ? `<span class="pill delivered" style="margin-inline-start:6px">💳 پرداخت شده</span>`
       : (o.payment?.status === 'pending'
           ? `<span class="pill pending" style="margin-inline-start:6px">⏳ پرداخت</span>`
-          : '');
+          : (o.payment?.status === 'review'
+              ? `<span class="pill pending" style="margin-inline-start:6px">⚠️ بررسی پرداخت</span>`
+              : ''));
 
     return `<div class="ocard">
       <div class="ocard__head">
@@ -997,10 +1007,10 @@ function renderOrdersList(el, orders) {
         <div class="ocard__total">مجموع: <span>${fmt(o.total)}</span>${o.discount > 0 ? `<span style="color:var(--dim);font-size:12px;margin-right:10px">(تخفیف ${fmt(o.discount)})</span>` : ''}</div>
         <div class="ocard__actions">
           <a class="nt-btn" href="${tgLink}" target="_blank" rel="noopener" style="text-decoration:none">✈️ تلگرام</a>
-          <select class="status-sel" aria-label="وضعیت سفارش ${esc(o.order_no)}" data-no="${esc(o.order_no)}">${STATUSES.map(s => `<option value="${s.v}" ${s.v === o.status ? 'selected' : ''}>${s.l}</option>`).join('')}</select>
+          <select class="status-sel" aria-label="وضعیت سفارش ${esc(o.order_no)}" data-no="${esc(o.order_no)}">${STATUSES.filter(s => s.v === o.status || ORDER_NEXT_STATUSES[o.status]?.includes(s.v)).map(s => `<option value="${s.v}" ${s.v === o.status ? 'selected' : ''}>${s.l}</option>`).join('')}</select>
           <button type="button" class="nt-btn" data-tracking="${esc(o.order_no)}">📦 رهگیری</button>
           <button type="button" class="nt-btn" data-note="${esc(o.order_no)}">📝 یادداشت</button>
-          <button type="button" class="del-btn" data-del="${esc(o.order_no)}">🗑 حذف</button>
+          <span class="order-retention-note" role="note" title="برای حفظ سوابق مالی، سفارش‌ها حذف نمی‌شوند">🔒 سوابق محفوظ</span>
         </div>
       </div>
     </div>`;
@@ -1011,16 +1021,6 @@ function renderOrdersList(el, orders) {
       try {
         await api('/api/admin/orders/' + sel.dataset.no, { method: 'PATCH', body: JSON.stringify({ status: sel.value }) });
         toast('وضعیت به‌روز شد ✓');
-        loadOrders();
-      } catch (e) { toast(e.message, 'err'); }
-    };
-  });
-  el.querySelectorAll('[data-del]').forEach(b => {
-    b.onclick = async () => {
-      if (!await confirmDialog('حذف سفارش', `سفارش ${b.dataset.del} حذف شود؟`)) return;
-      try {
-        await api('/api/admin/orders/' + b.dataset.del, { method: 'DELETE' });
-        toast('سفارش حذف شد');
         loadOrders();
       } catch (e) { toast(e.message, 'err'); }
     };

@@ -584,3 +584,216 @@ test("preserves explicit origins when a wildcard is also configured", () => {
   assert.equal(getCorsHeaders(trusted, env)["Access-Control-Allow-Origin"], "https://shop.example.test");
   assert.equal(getCorsHeaders(attacker, env)["Access-Control-Allow-Origin"], undefined);
 });
+
+
+test("shipped orders cannot be cancelled before a verified return workflow", () => {
+  assert.equal(canTransitionOrderStatus("pending", "cancelled"), true);
+  assert.equal(canTransitionOrderStatus("confirmed", "cancelled"), true);
+  assert.equal(canTransitionOrderStatus("shipped", "cancelled"), false);
+  assert.equal(canTransitionOrderStatus("delivered", "cancelled"), false);
+});
+
+test("admin hard-delete endpoint is disabled to preserve payment and inventory history", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const routeStart = source.indexOf('const order = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?")');
+  assert.ok(routeStart >= 0);
+  const route = source.slice(routeStart, source.indexOf('if (path === "/api/admin/stock"', routeStart));
+  assert.match(route, /return jsonResponse\(\{ error:/);
+  assert.match(route, /}, 409, env, request\)/);
+  assert.doesNotMatch(route, /DELETE FROM (?:orders|order_items|order_notes|payments)/);
+  assert.doesNotMatch(route, /applyStockChange\(env, order\.id, "increment"\)/);
+});
+
+
+test("unverified negative Zibal callbacks do not mutate payment state", async () => {
+  const statements = [];
+  const DB = {
+    prepare(sql) {
+      let values = [];
+      return {
+        bind(...args) { values = args; return this; },
+        async first() {
+          statements.push({ sql, values, operation: "first" });
+          if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+            return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+          }
+          return null;
+        },
+        async run() {
+          statements.push({ sql, values, operation: "run" });
+          return { meta: { changes: 1 } };
+        }
+      };
+    }
+  };
+  const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=0"), { DB }, testContext);
+  assert.equal(response.status, 302);
+  assert.match(response.headers.get("Location"), /payment=failed/);
+  assert.equal(statements.some(item => item.operation === "run" && item.sql.includes("UPDATE payments SET status=")), false);
+});
+
+test("Zibal already-verified and ambiguous results require manual reconciliation", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const result of [201, 104]) {
+      const statements = [];
+      const DB = {
+        prepare(sql) {
+          let values = [];
+          return {
+            bind(...args) { values = args; return this; },
+            async first() {
+              if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+                return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+              }
+              return null;
+            },
+            async run() {
+              statements.push({ sql, values });
+              return { meta: { changes: 1 } };
+            }
+          };
+        }
+      };
+      globalThis.fetch = async () => new Response(JSON.stringify({ result }), { status: 200 });
+      const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), { DB, ZIBAL_MERCHANT: "test-merchant" }, testContext);
+      assert.equal(response.status, 302);
+      assert.match(response.headers.get("Location"), /payment=review/);
+      assert.ok(statements.some(item => item.sql.includes("UPDATE payments SET status='review'")));
+      assert.equal(statements.some(item => item.sql.includes("UPDATE orders SET status='confirmed'")), false);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+test("confirmed Zibal verification failure is terminal but not a paid order", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    const statements = [];
+    const DB = {
+      prepare(sql) {
+        let values = [];
+        return {
+          sql,
+          get values() { return values; },
+          bind(...args) { values = args; return this; },
+          async first() {
+            if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
+              return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
+            }
+            if (sql.includes("SELECT state, CASE WHEN expires_at")) return { state: "reserved", expired: 0 };
+            return null;
+          },
+          async run() {
+            statements.push({ sql, values });
+            return { meta: { changes: 1 } };
+          }
+        };
+      },
+      async batch(batchStatements) {
+        for (const statement of batchStatements) statements.push({ sql: statement.sql, values: statement.values });
+        return batchStatements.map(() => ({ meta: { changes: 1 } }));
+      }
+    };
+    globalThis.fetch = async () => new Response(JSON.stringify({ result: 202 }), { status: 200 });
+    const response = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), { DB, ZIBAL_MERCHANT: "test-merchant" }, testContext);
+    assert.equal(response.status, 302);
+    assert.match(response.headers.get("Location"), /payment=failed/);
+    assert.ok(statements.some(item => item.sql.includes("UPDATE payments SET status='failed'")));
+    assert.ok(statements.some(item => item.sql.includes("UPDATE inventory_reservations SET state='released'")));
+    assert.ok(statements.some(item => item.sql.includes("UPDATE orders SET status='cancelled'")));
+    assert.equal(statements.some(item => item.sql.includes("UPDATE orders SET status='confirmed'")), false);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("checkout batches order, coupon redemption, and all inventory reservation rows atomically", async () => {
+  const batches = [];
+  const DB = {
+    prepare(sql) {
+      let values = [];
+      return {
+        sql,
+        get values() { return values; },
+        bind(...args) { values = args; return this; },
+        async first() {
+          if (sql.includes("SELECT id, stock, extra_price FROM variants")) {
+            return { id: 44, stock: 5, extra_price: 0 };
+          }
+          if (sql.includes("SELECT name, price FROM products")) {
+            return { name: "نمونه", price: 1200000 };
+          }
+          if (sql.includes("SELECT * FROM coupons")) {
+            return { code: "WELCOME", active: 1, uses: 0, max_uses: 1, min_total: 0, expires_at: null, type: "percent", value: 10 };
+          }
+          return null;
+        },
+        async all() { return { results: [] }; },
+        async run() { throw new Error("Checkout must not mutate inventory/coupon state outside its batch"); }
+      };
+    },
+    async batch(statements) {
+      batches.push(statements.map(statement => ({ sql: statement.sql, values: statement.values })));
+      return statements.map(() => ({ meta: { changes: 1 } }));
+    }
+  };
+
+  const response = await worker.fetch(new Request("https://shop.example.test/api/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({
+      name: "مشتری آزمایشی",
+      phone: "09123456789",
+      province: "تهران",
+      city: "تهران",
+      postal_code: "1234567890",
+      address: "خیابان نمونه پلاک ۱۲",
+      couponCode: "WELCOME",
+      items: [{ productId: 7, qty: 1, color: "مشکی", size: "M" }]
+    })
+  }), { DB }, testContext);
+
+  assert.equal(response.status, 200);
+  assert.equal(batches.length, 1);
+  const sql = batches[0].map(statement => statement.sql);
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO orders")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO order_items")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO coupon_redemptions")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO inventory_reservations")));
+  assert.ok(sql.some(statement => statement.startsWith("INSERT INTO inventory_reservation_items")));
+  assert.equal(sql.some(statement => statement.includes("UPDATE variants SET stock")), false);
+  assert.equal(sql.some(statement => statement.includes("UPDATE coupons SET uses")), false);
+  const reservationItem = batches[0].find(statement => statement.sql.startsWith("INSERT INTO inventory_reservation_items"));
+  assert.deepEqual(reservationItem.values.slice(1), [44, 1]);
+});
+
+
+test("commerce maintenance mode blocks checkout, payment callbacks and admin mutations", async () => {
+  const DB = { prepare() { throw new Error("maintenance gate must run before database access"); } };
+  const env = { DB, COMMERCE_MAINTENANCE_MODE: "true" };
+
+  const checkout = await worker.fetch(new Request("https://shop.example.test/api/orders", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ items: [] })
+  }), env, testContext);
+  assert.equal(checkout.status, 503);
+  assert.equal(checkout.headers.get("Retry-After"), "120");
+
+  const callback = await worker.fetch(new Request("https://shop.example.test/api/payment/verify?trackId=123456789&success=1"), env, testContext);
+  assert.equal(callback.status, 503);
+
+  const adminMutation = await worker.fetch(new Request("https://shop.example.test/api/admin/orders/GS-OLD", {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json", "X-Admin-Token": "test-token" },
+    body: JSON.stringify({ status: "confirmed" })
+  }), env, testContext);
+  assert.equal(adminMutation.status, 503);
+
+  const health = await worker.fetch(new Request("https://shop.example.test/api/health"), env, testContext);
+  assert.equal(health.status, 200);
+});

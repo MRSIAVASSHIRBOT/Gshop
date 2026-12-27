@@ -25,8 +25,12 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
-          node-version: "20"
+          node-version: "22.19.0"
       - name: Check JavaScript syntax
         run: npm run check
       - name: Run automated tests
         run: npm test
+      - name: Test inventory reservation migration on SQLite
+        run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Test migration on local Cloudflare D1
+        run: bash tests/d1/run-local.sh

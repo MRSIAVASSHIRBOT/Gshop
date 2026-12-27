@@ -11,7 +11,7 @@
 <meta property="og:description" content="فروشگاه آنلاین پوشاک اسپرت. طراحی مدرن، کیفیت بالا." />
 <meta property="og:type" content="website" />
 <meta property="og:url" content="https://gshop11.ir" />
-<meta property="og:image" content="https://picsum.photos/seed/gshop-og/1200/630" />
+
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="apple-mobile-web-app-capable" content="yes" />
 <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
@@ -40,8 +40,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=10d0fa59">
-<link rel="stylesheet" href="experience.css?v=10d0fa59">
+<link rel="stylesheet" href="styles.css?v=storefront-20261227">
+<link rel="stylesheet" href="experience.css?v=storefront-20261227">
 
 <script type="application/ld+json">
 {
@@ -63,14 +63,14 @@
 
 <div class="ticker" id="ticker">
   <div class="ticker__track" id="tickerTrack">
-    <span>ارسال رایگان بالای ۱ میلیون تومان</span>
-    <span>کالکشن جدید ۲۰۲۶ منتشر شد</span>
-    <span>پرداخت در محل موجود است</span>
-    <span>G_SHOP — کیفیت بالاتر از قیمت</span>
-    <span>ارسال رایگان بالای ۱ میلیون تومان</span>
-    <span>کالکشن جدید ۲۰۲۶ منتشر شد</span>
-    <span>پرداخت در محل موجود است</span>
-    <span>G_SHOP — کیفیت بالاتر از قیمت</span>
+    <span>رنگ و سایز هر محصول را پیش از خرید انتخاب کنید</span>
+    <span>هزینهٔ ارسال پیش از ثبت سفارش محاسبه می‌شود</span>
+    <span>پس از ثبت سفارش، وضعیت سفارش قابل پیگیری است</span>
+    <span>G_SHOP — فروشگاه پوشاک اسپرت</span>
+    <span>رنگ و سایز هر محصول را پیش از خرید انتخاب کنید</span>
+    <span>هزینهٔ ارسال پیش از ثبت سفارش محاسبه می‌شود</span>
+    <span>پس از ثبت سفارش، وضعیت سفارش قابل پیگیری است</span>
+    <span>G_SHOP — فروشگاه پوشاک اسپرت</span>
   </div>
 </div>
 
@@ -95,12 +95,6 @@
           <path d="M20.84 4.61a5.5 5.5 0 0 0-7.78 0L12 5.67l-1.06-1.06a5.5 5.5 0 0 0-7.78 7.78l1.06 1.06L12 21.23l7.78-7.78 1.06-1.06a5.5 5.5 0 0 0 0-7.78z"/>
         </svg>
         <span class="badge red" id="wishBadge" style="display:none">0</span>
-      </button>
-      <button class="icon-btn" id="openAdmin" title="پنل مدیریت" aria-label="پنل مدیریت">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
-          <rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/>
-          <rect x="3" y="14" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/>
-        </svg>
       </button>
       <button class="icon-btn" id="openCart" title="سبد خرید" aria-label="سبد خرید">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -139,8 +133,39 @@
   </div>
 </div>
 
-
-
+<section class="storefront-hero" aria-labelledby="storefrontHeroTitle">
+  <div class="wrap storefront-hero__layout">
+    <div class="storefront-hero__copy">
+      <span class="storefront-hero__eyebrow"><span aria-hidden="true"></span> G_SHOP / پوشاک اسپرت</span>
+      <h1 id="storefrontHeroTitle">استایل خودت را<br><em>انتخاب کن.</em></h1>
+      <p class="storefront-hero__lead">مدل‌ها را ببین، رنگ و سایز مناسب را انتخاب کن و پیش از ثبت سفارش، جزئیات و هزینهٔ ارسال را شفاف بررسی کن.</p>
+      <div class="storefront-hero__actions">
+        <button type="button" class="storefront-hero__primary" data-nav="products">مشاهدهٔ محصولات <span aria-hidden="true">←</span></button>
+        <a class="storefront-hero__secondary" href="#faq">راهنمای خرید</a>
+      </div>
+      <div class="storefront-hero__steps" aria-label="مراحل خرید">
+        <div><b>۰۱</b><span>انتخاب محصول، رنگ و سایز</span></div>
+        <div><b>۰۲</b><span>بررسی سبد و هزینهٔ ارسال</span></div>
+        <div><b>۰۳</b><span>ثبت سفارش و پیگیری</span></div>
+      </div>
+    </div>
+    <article class="storefront-feature" id="storefrontFeature" aria-live="polite" aria-busy="true">
+      <div class="storefront-feature__visual" id="storefrontFeatureVisual">
+        <div class="storefront-feature__placeholder" aria-hidden="true">G.</div>
+        <span class="storefront-feature__image-label">محصولات G_SHOP</span>
+      </div>
+      <div class="storefront-feature__details">
+        <span class="storefront-feature__kicker" id="storefrontFeatureKicker">در حال دریافت محصولات…</span>
+        <h2 id="storefrontFeatureName">کالکشن فروشگاه</h2>
+        <p id="storefrontFeatureDescription">برای دیدن مدل‌ها و انتخاب محصول، وارد فروشگاه شو.</p>
+        <div class="storefront-feature__bottom">
+          <strong id="storefrontFeaturePrice">انتخاب و بررسی محصولات</strong>
+          <button type="button" id="storefrontFeatureOpen" disabled>مشاهدهٔ محصول <span aria-hidden="true">←</span></button>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
 
 <section class="sec" id="products" style="padding-top:20px">
   <div class="wrap">
@@ -211,7 +236,7 @@
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M5 12h14M12 5l7 7-7 7"/></svg>
         </button>
       </div>
-      <div class="story__img reveal"><img id="storyImg" src="https://picsum.photos/seed/story/1000/1300" alt="داستان G_SHOP" loading="lazy" decoding="async" width="1000" height="1300"></div>
+      <div class="story__img reveal"><img id="storyImg" alt="داستان G_SHOP" loading="lazy" decoding="async" width="1000" height="1300"></div>
     </div>
   </div>
 </section>
@@ -279,12 +304,12 @@
       </a>
     </div>
     <div class="instagram__grid">
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg1" src="https://picsum.photos/seed/ig1/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg2" src="https://picsum.photos/seed/ig2/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg3" src="https://picsum.photos/seed/ig3/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg4" src="https://picsum.photos/seed/ig4/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg5" src="https://picsum.photos/seed/ig5/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
-      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg6" src="https://picsum.photos/seed/ig6/400/400" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg1" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg2" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg3" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg4" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg5" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
+      <a class="ig-item reveal" href="https://instagram.com/g__shop11" target="_blank" rel="noopener"><img id="igImg6" alt="" loading="lazy" decoding="async" width="400" height="400"></a>
     </div>
   </div>
 </section>
@@ -341,6 +366,7 @@
           <li><a href="https://instagram.com/g__shop11" target="_blank" rel="noopener">Instagram ↗</a></li>
           <li><a href="https://t.me/Alisdt98" target="_blank" rel="noopener">Telegram ↗</a></li>
           <li><a href="tel:09120507960">تماس تلفنی ↗</a></li>
+          <li><button type="button" class="foot__admin-link" id="openAdmin">ورود مدیریت</button></li>
         </ul>
       </div>
     </div>
@@ -436,8 +462,8 @@
   
 <!-- ترتیب مهمه! -->
 <script src="keys.js" defer></script>
-<script src="content.js" defer></script>
-<script src="app.js" defer></script>
+<script src="content.js?v=storefront-20261227" defer></script>
+<script src="app.js?v=storefront-20261227" defer></script>
 <script src="admin.js" defer></script>
 
 </body>
