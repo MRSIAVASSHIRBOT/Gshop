@@ -2087,12 +2087,36 @@ function observeReveals() {
   document.querySelectorAll('.reveal:not(.in)').forEach(el => revealObserver.observe(el));
 }
 
-/* ---------- Offline ---------- */
+/* ---------- Offline / API availability ---------- */
 function initOffline() {
-  const check = () => {
-    const el = $('#offlineBanner');
-    if (el) el.classList.toggle('on', !navigator.onLine);
+  const el = $('#offlineBanner');
+  if (!el) return;
+
+  let checking = false;
+  const check = async () => {
+    if (checking) return;
+    checking = true;
+    const controller = new AbortController();
+    const timeoutId = window.setTimeout(() => controller.abort(), 4000);
+    try {
+      const response = await fetch('/api/health', {
+        method: 'GET',
+        cache: 'no-store',
+        credentials: 'same-origin',
+        headers: { Accept: 'application/json' },
+        signal: controller.signal
+      });
+      const health = await response.json().catch(() => null);
+      const connected = response.ok && health?.ok === true;
+      el.classList.toggle('on', !connected);
+    } catch {
+      el.classList.add('on');
+    } finally {
+      window.clearTimeout(timeoutId);
+      checking = false;
+    }
   };
+
   window.addEventListener('online', check);
   window.addEventListener('offline', check);
   check();
