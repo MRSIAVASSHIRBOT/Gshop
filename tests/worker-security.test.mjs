@@ -681,6 +681,7 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
             if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
               return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
             }
+            if (sql.includes("SELECT state FROM inventory_reservations")) return { state: "reserved" };
             return null;
           },
           async run() {
@@ -688,6 +689,10 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
             return { meta: { changes: 1 } };
           }
         };
+      },
+      async batch(batchStatements) {
+        for (const statement of batchStatements) statements.push({ sql: statement.sql, values: statement.values });
+        return batchStatements.map(() => ({ meta: { changes: 1 } }));
       }
     };
     globalThis.fetch = async () => new Response(JSON.stringify({ result: 202 }), { status: 200 });
@@ -695,6 +700,8 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
     assert.equal(response.status, 302);
     assert.match(response.headers.get("Location"), /payment=failed/);
     assert.ok(statements.some(item => item.sql.includes("UPDATE payments SET status='failed'")));
+    assert.ok(statements.some(item => item.sql.includes("UPDATE inventory_reservations SET state='released'")));
+    assert.ok(statements.some(item => item.sql.includes("UPDATE orders SET status='cancelled'")));
     assert.equal(statements.some(item => item.sql.includes("UPDATE orders SET status='confirmed'")), false);
   } finally {
     globalThis.fetch = originalFetch;
