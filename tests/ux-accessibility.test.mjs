@@ -128,3 +128,10 @@ test("global reduced-motion preference disables animation and smooth scrolling",
   assert.match(experience,/@media\(prefers-reduced-motion:reduce\)[\s\S]*?animation-duration:\.01ms!important/);
   assert.match(experience,/scroll-behavior:auto!important/);
 });
+
+
+test("order admin only offers valid next statuses",()=>{
+  assert.match(admin,/const ORDER_NEXT_STATUSES = \{/);
+  assert.match(admin,/STATUSES\.filter\(s => s\.v === o\.status \|\| ORDER_NEXT_STATUSES\[o\.status\]\?\.includes\(s\.v\)\)/);
+  assert.doesNotMatch(admin,/data-del=/);
+});
