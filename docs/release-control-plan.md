@@ -1,0 +1,41 @@
+# G_SHOP — Production Release Control Plan
+
+**Status:** Proposed operating procedure; no Cloudflare production settings changed.
+**Tracking:** Issues #6, #19, #27.
+
+## 1. Current verified constraints
+
+- The repository's Quality checks workflow runs syntax validation and Node tests on pull requests and pushes to `main`, `hardening/**`, and `security/**`.
+- The workflow-security audit runs on pull requests and pushes to `main`.
+- Issue #27 records an unintended Cloudflare Pages production deployment after a documentation-only merge. The repository must therefore treat a merge to `main` as potentially production-affecting until the Pages deployment path is explicitly verified and approval-gated.
+- Issue #6 records that branch protection and rulesets were not enabled in the earlier inspection. Current protection could not be independently confirmed through the connected GitHub integration.
+- Issue #19's last Cloudflare Worker parity evidence is dated 2026-11-09 and is not sufficient to assert current production parity.
+
+## 2. Required release sequence
+
+1. **Change isolation:** implement in a feature/hardening branch; never use direct commits to `main` for application changes.
+2. **Pull request:** describe risk, schema impact, rollback implications, test evidence, and exact changed files. Keep high-risk changes in Draft until acceptance tests are complete.
+3. **Exact-head CI:** require syntax checks, unit tests, workflow-security checks, and any migration/integration tests to pass on the exact PR head SHA. A successful run on an earlier commit is not sufficient.
+4. **Preview acceptance:** test the deployed Preview URL on desktop and mobile, including catalogue, product details, variants, cart, checkout validation, payment redirect/callback, order tracking, and admin order operations. Never use live customer payment credentials or real customer orders for tests.
+5. **Production approval:** obtain explicit owner approval after the Preview evidence is reviewed. Confirm which Cloudflare Pages/Worker deployment will be triggered by the merge or manual release. Do not assume a GitHub Environment protects a Cloudflare Pages automatic deployment unless the integration is verified.
+6. **Schema-first sequencing:** for D1 changes, review the migration and backup/restore plan, apply only through a separately approved production migration step, then deploy code compatible with the resulting schema. Do not combine an unreviewed schema mutation with an automatic Pages deployment.
+7. **Post-release verification:** verify the deployed commit/version, deployment percentage, Worker route, health endpoint, checkout smoke test, and relevant D1 schema version. Record the evidence and timestamp.
+
+## 3. Rollback policy
+
+- **Frontend/Worker code:** redeploy the last known-good version/commit using the documented Cloudflare release mechanism; verify the active version after rollback.
+- **D1 schema/data:** do not assume code rollback reverses a schema migration. Prefer forward-compatible, additive migrations; prepare a tested compensating migration and data recovery plan before applying destructive changes.
+- **Payment reconciliation:** never mark a payment failed solely because a browser callback is negative or a provider response is ambiguous. Keep the order out of fulfilment until provider verification and amount/order reconciliation succeed.
+- **Inventory:** never restore committed stock merely because an order status is edited or an order record is deleted. Restock only through an auditable return/inspection transition.
+
+## 4. Security and observability gates
+
+- Keep GitHub Actions permissions least-privileged and actions pinned to immutable commit SHAs.
+- Keep CI checkout credentials disabled unless a job explicitly requires write access.
+- Review persistent Worker invocation logging and sampling against customer-data classification. Query-string redaction alone does not redact headers, request bodies, or provider responses.
+- Never put merchant credentials, customer payment data, admin tokens, or raw provider payloads in logs, test fixtures, issue comments, or artifacts.
+- Verify branch protection/rulesets, required checks, and bypass policy directly in GitHub settings before claiming they are active.
+
+## 5. Explicit non-actions in this PR
+
+This document does not change Cloudflare Pages deployment settings, Worker routes, Cron schedules, D1 data/schema, secrets, DNS, GitHub branch protection, or production deployments. Each remains a separately approved and independently verified operation.
