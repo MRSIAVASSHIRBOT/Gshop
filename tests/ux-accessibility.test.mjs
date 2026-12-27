@@ -167,3 +167,17 @@ test("Iranian and Arabic-Indic digits are normalized for checkout and order trac
   assert.match(app,/const pcd = normalizeDigits\(postal\)/);
   assert.match(app,/const phone = normalizeDigits\(\$\('#trackPhone'\)\.value\.trim\(\)\)/);
 });
+
+
+test("storefront does not use random stock-photo placeholders for brand or social imagery",()=>{
+  assert.doesNotMatch(html,/picsum\.photos/);
+  assert.match(content,/const hasStoryImage = setImg\('storyImg', c\.story_img\)/);
+  assert.match(content,/instagramSection\.hidden = !hasInstagramImages/);
+  assert.match(content,/el\.removeAttribute\('src'\)/);
+});
+
+test("admin entry is kept out of the customer primary navigation",()=>{
+  const nav=html.match(/<nav class="nav"[\s\S]*?<\/nav>/)?.[0]||"";
+  assert.doesNotMatch(nav,/id="openAdmin"/);
+  assert.match(html,/class="foot__admin-link" id="openAdmin"/);
+});
