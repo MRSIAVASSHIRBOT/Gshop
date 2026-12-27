@@ -378,3 +378,42 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
 .story__img[hidden],.instagram[hidden],.ig-item[hidden]{display:none!important}
 .foot__admin-link{padding:0;color:var(--dim);font:inherit;font-size:12px;text-align:right}
 .foot__admin-link:hover{color:var(--text);text-decoration:underline}
+
+
+/* Sky-blue accents: limited to key actions; the store's overall palette remains intact. */
+:root{
+  --sky-blue:#38bdf8;
+  --sky-blue-strong:#0ea5e9;
+  --sky-blue-ink:#082f49;
+  --glow-sky:rgba(56,189,248,.24);
+}
+[data-theme="dark"]{
+  --sky-blue:#7dd3fc;
+  --sky-blue-strong:#38bdf8;
+  --sky-blue-ink:#082f49;
+  --glow-sky:rgba(125,211,252,.2);
+}
+.storefront-hero__primary,
+.storefront-feature__bottom button,
+.pcard__quick,
+#ckSubmit{
+  background:linear-gradient(120deg,var(--sky-blue),var(--sky-blue-strong));
+  color:var(--sky-blue-ink);
+  border-color:transparent;
+  box-shadow:0 10px 26px -15px var(--glow-sky);
+}
+.storefront-hero__primary:hover,
+.storefront-feature__bottom button:hover,
+.pcard__quick:hover,
+#ckSubmit:hover:not(:disabled){
+  background:linear-gradient(120deg,var(--sky-blue-strong),var(--sky-blue));
+  color:var(--sky-blue-ink);
+  box-shadow:0 13px 30px -14px var(--glow-sky);
+  transform:translateY(-2px);
+}
+.sec .toolbar .chip.active{
+  background:linear-gradient(120deg,var(--sky-blue),var(--sky-blue-strong));
+  border-color:var(--sky-blue-strong);
+  color:var(--sky-blue-ink);
+  box-shadow:0 8px 20px -12px var(--glow-sky);
+}
