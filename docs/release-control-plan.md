@@ -57,3 +57,8 @@ The following facts were verified through the connected GitHub and Cloudflare AP
 2. Do not enable inventory reservations until the migration, expiry mechanism, and exact D1 rollback/concurrency tests are complete.
 3. The current lack of a Cron schedule means an expiry worker must be implemented and then separately configured before reservations can be enabled in Production.
 4. Production Worker source parity with the current main branch must be rechecked immediately before any Worker release; the deployed version is not inferred from the repository head.
+
+
+### Additional Worker parity finding
+
+A fresh comparison of the active production Worker version's annotated source commit with current main shows that production is behind: 16 commits are ahead on main, and `worker.js` differs. Main contains bounded upload-body streaming protections, safer DigiPay negative-callback handling, and stricter conditional manual stock updates that are not in the active production Worker. Issue #19 has been updated with the evidence. Treat Worker release as a separate approval-gated operation; a successful Pages Preview does not deploy or validate the production Worker.
