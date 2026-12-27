@@ -27,18 +27,38 @@ function applyContent() {
   const c = (state && state.content) || {};
   const setImg = (id, url) => {
     const el = document.getElementById(id);
-    if (el && url) el.src = url;
+    if (!el) return false;
+    const value = typeof url === 'string' ? url.trim() : '';
+    const validUrl = /^https?:\/\//i.test(value);
+    const item = el.closest('.ig-item');
+    if (validUrl) {
+      el.src = value;
+      el.hidden = false;
+      if (item) item.hidden = false;
+      return true;
+    }
+    el.removeAttribute('src');
+    el.hidden = true;
+    if (item) item.hidden = true;
+    return false;
   };
   const setTxt = (id, txt) => {
     const el = document.getElementById(id);
     if (el && txt != null && txt !== '') el.textContent = txt;
   };
 
-  // Story
-  setImg('storyImg', c.story_img);
+  // Never substitute random stock photos for the shop's real product imagery.
+  const hasStoryImage = setImg('storyImg', c.story_img);
+  const storyImageWrap = document.querySelector('.story__img');
+  if (storyImageWrap) storyImageWrap.hidden = !hasStoryImage;
 
-  // Instagram
-  for (let i = 1; i <= 6; i++) setImg(`igImg${i}`, c[`instagram_${i}`]);
+  // Show the Instagram gallery only when real content images are configured.
+  let hasInstagramImages = false;
+  for (let i = 1; i <= 6; i++) {
+    hasInstagramImages = setImg(`igImg${i}`, c[`instagram_${i}`]) || hasInstagramImages;
+  }
+  const instagramSection = document.getElementById('instagram');
+  if (instagramSection) instagramSection.hidden = !hasInstagramImages;
 }
 
 window.loadContent = loadContent;
