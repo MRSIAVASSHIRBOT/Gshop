@@ -676,6 +676,8 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
       prepare(sql) {
         let values = [];
         return {
+          sql,
+          get values() { return values; },
           bind(...args) { values = args; return this; },
           async first() {
             if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
