@@ -1114,7 +1114,7 @@ export default {
           const statements = [];
           const statusChanged = nextStatus !== old.status;
           if (statusChanged && ((old.status === "pending" && nextStatus === "confirmed") ||
-              (nextStatus === "cancelled" && ["confirmed", "shipped", "delivered"].includes(old.status)))) {
+              (old.status === "confirmed" && nextStatus === "cancelled"))) {
             const { results: items } = await env.DB.prepare(
               "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
             ).bind(old.id).all();
