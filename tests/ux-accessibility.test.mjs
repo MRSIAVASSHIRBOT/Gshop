@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 const read = (path) => readFileSync(new URL(path, import.meta.url), "utf8");
-const html=read("../index.html"),app=read("../app.js"),admin=read("../admin.js"),css=read("../styles.css"),experience=read("../experience.css");
+const html=read("../index.html"),app=read("../app.js"),admin=read("../admin.js"),content=read("../content.js"),css=read("../styles.css"),experience=read("../experience.css");
 test("product detail gallery, variants and live stock are accessible",()=>{assert.match(app,/gallery__thumb[^\n]*aria-pressed/);assert.match(app,/data-color[^\n]*aria-pressed/);assert.match(app,/data-size[^\n]*aria-pressed/);assert.match(app,/id="variantStockStatus" role="status" aria-live="polite"/);});
 test("checkout has a clear step indicator and field-specific errors",()=>{assert.match(app,/class="checkout-steps" aria-label="مراحل خرید"/);assert.match(app,/role="alert" aria-live="assertive"/);assert.match(app,/aria-invalid/);assert.match(app,/showErr\('شماره موبایل[^\n]+#ckPhone/);});
 test("modal uses dialog semantics and keyboard focus management",()=>{assert.match(html,/role="dialog" aria-modal="true"/);assert.match(app,/function focusModalDialog/);assert.match(app,/e\.key === 'Tab'[\s\S]*?modalEl/);assert.match(app,/function restoreModalFocus/);});
