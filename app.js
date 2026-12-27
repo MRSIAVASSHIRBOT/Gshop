@@ -2258,6 +2258,12 @@ function bindGlobal() {
         const cleanUrl = location.origin + location.pathname;
         history.replaceState(null, '', cleanUrl);
       }, 800);
+    } else if (paymentStatus === 'review' && paymentOrder) {
+      setTimeout(() => {
+        toast(`⚠️ وضعیت پرداخت سفارش ${paymentOrder} نیازمند بررسی است؛ از پرداخت مجدد خودداری کنید.`, 'err', 8000);
+        const cleanUrl = location.origin + location.pathname;
+        history.replaceState(null, '', cleanUrl);
+      }, 800);
     } else if (paymentStatus === 'invalid') {
       setTimeout(() => {
         toast('اطلاعات پرداخت نامعتبر است', 'err', 5000);
