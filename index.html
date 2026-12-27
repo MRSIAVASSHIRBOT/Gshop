@@ -40,8 +40,8 @@
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Vazirmatn:wght@300;400;500;600;700;800;900&family=Space+Grotesk:wght@400;500;700&display=swap" rel="stylesheet">
-<link rel="stylesheet" href="styles.css?v=10d0fa59">
-<link rel="stylesheet" href="experience.css?v=10d0fa59">
+<link rel="stylesheet" href="styles.css?v=storefront-20261227">
+<link rel="stylesheet" href="experience.css?v=storefront-20261227">
 
 <script type="application/ld+json">
 {
@@ -63,14 +63,14 @@
 
 <div class="ticker" id="ticker">
   <div class="ticker__track" id="tickerTrack">
-    <span>ارسال رایگان بالای ۱ میلیون تومان</span>
-    <span>کالکشن جدید ۲۰۲۶ منتشر شد</span>
-    <span>پرداخت در محل موجود است</span>
-    <span>G_SHOP — کیفیت بالاتر از قیمت</span>
-    <span>ارسال رایگان بالای ۱ میلیون تومان</span>
-    <span>کالکشن جدید ۲۰۲۶ منتشر شد</span>
-    <span>پرداخت در محل موجود است</span>
-    <span>G_SHOP — کیفیت بالاتر از قیمت</span>
+    <span>رنگ و سایز هر محصول را پیش از خرید انتخاب کنید</span>
+    <span>هزینهٔ ارسال پیش از ثبت سفارش محاسبه می‌شود</span>
+    <span>پس از ثبت سفارش، وضعیت سفارش قابل پیگیری است</span>
+    <span>G_SHOP — فروشگاه پوشاک اسپرت</span>
+    <span>رنگ و سایز هر محصول را پیش از خرید انتخاب کنید</span>
+    <span>هزینهٔ ارسال پیش از ثبت سفارش محاسبه می‌شود</span>
+    <span>پس از ثبت سفارش، وضعیت سفارش قابل پیگیری است</span>
+    <span>G_SHOP — فروشگاه پوشاک اسپرت</span>
   </div>
 </div>
 
@@ -139,8 +139,39 @@
   </div>
 </div>
 
-
-
+<section class="storefront-hero" aria-labelledby="storefrontHeroTitle">
+  <div class="wrap storefront-hero__layout">
+    <div class="storefront-hero__copy">
+      <span class="storefront-hero__eyebrow"><span aria-hidden="true"></span> G_SHOP / پوشاک اسپرت</span>
+      <h1 id="storefrontHeroTitle">استایل خودت را<br><em>انتخاب کن.</em></h1>
+      <p class="storefront-hero__lead">مدل‌ها را ببین، رنگ و سایز مناسب را انتخاب کن و پیش از ثبت سفارش، جزئیات و هزینهٔ ارسال را شفاف بررسی کن.</p>
+      <div class="storefront-hero__actions">
+        <button type="button" class="storefront-hero__primary" data-nav="products">مشاهدهٔ محصولات <span aria-hidden="true">←</span></button>
+        <a class="storefront-hero__secondary" href="#faq">راهنمای خرید</a>
+      </div>
+      <div class="storefront-hero__steps" aria-label="مراحل خرید">
+        <div><b>۰۱</b><span>انتخاب محصول، رنگ و سایز</span></div>
+        <div><b>۰۲</b><span>بررسی سبد و هزینهٔ ارسال</span></div>
+        <div><b>۰۳</b><span>ثبت سفارش و پیگیری</span></div>
+      </div>
+    </div>
+    <article class="storefront-feature" id="storefrontFeature" aria-live="polite" aria-busy="true">
+      <div class="storefront-feature__visual" id="storefrontFeatureVisual">
+        <div class="storefront-feature__placeholder" aria-hidden="true">G.</div>
+        <span class="storefront-feature__image-label">محصولات G_SHOP</span>
+      </div>
+      <div class="storefront-feature__details">
+        <span class="storefront-feature__kicker" id="storefrontFeatureKicker">در حال دریافت محصولات…</span>
+        <h2 id="storefrontFeatureName">کالکشن فروشگاه</h2>
+        <p id="storefrontFeatureDescription">برای دیدن مدل‌ها و انتخاب محصول، وارد فروشگاه شو.</p>
+        <div class="storefront-feature__bottom">
+          <strong id="storefrontFeaturePrice">انتخاب و بررسی محصولات</strong>
+          <button type="button" id="storefrontFeatureOpen" disabled>مشاهدهٔ محصول <span aria-hidden="true">←</span></button>
+        </div>
+      </div>
+    </article>
+  </div>
+</section>
 
 <section class="sec" id="products" style="padding-top:20px">
   <div class="wrap">
@@ -437,7 +468,7 @@
 <!-- ترتیب مهمه! -->
 <script src="keys.js" defer></script>
 <script src="content.js" defer></script>
-<script src="app.js" defer></script>
+<script src="app.js?v=storefront-20261227" defer></script>
 <script src="admin.js" defer></script>
 
 </body>
