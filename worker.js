@@ -777,6 +777,8 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const reservation = await env.DB.prepare("SELECT state FROM inventory_reservations WHERE reservation_id = ?").bind(orderNo).first();
+        if (reservation?.state !== "reserved") return jsonResponse({ error: "رزرو موجودی سفارش معتبر نیست؛ سفارش جدید ثبت کنید" }, 409, env, request);
         const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
         if (previousPayment?.status === "review") return jsonResponse({ error: "پرداخت قبلی نیازمند بررسی مدیر است" }, 409, env, request);
         const zibalReq = await fetch(URL_ZIBAL_REQ, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, amount: Math.round(order.total * 10), callbackUrl: `${url.origin}/api/payment/verify`, description: `سفارش ${orderNo}`, orderId: orderNo, mobile: order.phone }) });
@@ -848,6 +850,8 @@ export default {
         const orderNo = sanitize(body.orderNo, 30).toUpperCase();
         const order = await env.DB.prepare("SELECT * FROM orders WHERE order_no = ?").bind(orderNo).first();
         if (!order || order.status !== "pending") return jsonResponse({ error: "سفارش نامعتبر است" }, 400, env, request);
+        const reservation = await env.DB.prepare("SELECT state FROM inventory_reservations WHERE reservation_id = ?").bind(orderNo).first();
+        if (reservation?.state !== "reserved") return jsonResponse({ error: "رزرو موجودی سفارش معتبر نیست؛ سفارش جدید ثبت کنید" }, 409, env, request);
         const previousPayment = await env.DB.prepare("SELECT status FROM payments WHERE order_no = ? ORDER BY created_at DESC LIMIT 1").bind(orderNo).first();
         if (previousPayment?.status === "review") return jsonResponse({ error: "پرداخت قبلی نیازمند بررسی مدیر است" }, 409, env, request);
         try {
@@ -906,11 +910,17 @@ export default {
             return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(providerId), 302);
           }
 
-          const results = await env.DB.batch([
-            env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.rrn || trackingCode), payment.track_id),
-            env.DB.prepare("UPDATE inventory_reservations SET state='committed', transition_reason='payment_verified', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(providerId),
-            env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(providerId)
-          ]);
+          let results;
+          try {
+            results = await env.DB.batch([
+              env.DB.prepare("UPDATE payments SET status='verified', ref_number = ?, verified_at = datetime('now') WHERE track_id = ? AND status='pending'").bind(String(verifyRes.rrn || trackingCode), payment.track_id),
+              env.DB.prepare("UPDATE inventory_reservations SET state='committed', transition_reason='payment_verified', updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'").bind(providerId),
+              env.DB.prepare("UPDATE orders SET status='confirmed', updated_at = datetime('now') WHERE order_no = ? AND status='pending'").bind(providerId)
+            ]);
+          } catch {
+            await env.DB.prepare("UPDATE payments SET status='review' WHERE track_id = ? AND status='pending'").bind(payment.track_id).run();
+            return Response.redirect(siteUrl + "/?payment=review&order=" + encodeURIComponent(providerId), 302);
+          }
 
           if (results[0]?.meta?.changes === 0) {
             const latest = await env.DB.prepare("SELECT status FROM payments WHERE track_id = ?").bind(payment.track_id).first();
