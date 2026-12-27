@@ -135,3 +135,10 @@ test("order admin only offers valid next statuses",()=>{
   assert.match(admin,/STATUSES\.filter\(s => s\.v === o\.status \|\| ORDER_NEXT_STATUSES\[o\.status\]\?\.includes\(s\.v\)\)/);
   assert.doesNotMatch(admin,/data-del="\\$\\{esc\\(o\\.order_no\\)\\}"/);
 });
+
+
+test("storefront clearly warns when a payment requires reconciliation",()=>{
+  assert.match(app,/paymentStatus === 'review' && paymentOrder/);
+  assert.match(app,/از پرداخت مجدد خودداری کنید/);
+  assert.match(admin,/⚠️ بررسی پرداخت/);
+});
