@@ -22,6 +22,11 @@ INSERT INTO d1_test_assertions
 SELECT 'release restores stock exactly once',
        CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 1 THEN 1 ELSE 0 END;
 
+UPDATE orders SET status = 'cancelled' WHERE id = 1 AND status = 'pending';
+INSERT INTO d1_test_assertions
+SELECT 'pending order can be cancelled after reservation release',
+       CASE WHEN (SELECT status FROM orders WHERE id = 1) = 'cancelled' THEN 1 ELSE 0 END;
+
 INSERT INTO orders (id, order_no, total) VALUES (2, 'D1-TEST-2', 100);
 INSERT INTO payments (track_id, order_no, amount, status)
 VALUES ('d1-payment', 'D1-TEST-2', 100, 'verified');
@@ -31,6 +36,7 @@ INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
 VALUES ('d1-restock', 3, 1);
 UPDATE inventory_reservations SET state = 'committed', transition_reason = 'payment_verified'
 WHERE reservation_id = 'd1-restock';
+UPDATE orders SET status = 'confirmed' WHERE id = 2 AND status = 'pending';
 
 INSERT INTO d1_test_assertions
 SELECT 'commit does not restore stock',
@@ -44,7 +50,20 @@ WHERE reservation_id = 'd1-restock';
 INSERT INTO d1_test_assertions
 SELECT 'explicit restock restores stock exactly once',
        CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 1 THEN 1 ELSE 0 END;
+UPDATE orders SET status = 'cancelled' WHERE id = 2 AND status = 'confirmed';
 
 INSERT INTO orders (id, order_no) VALUES (3, 'D1-TEST-3');
 INSERT INTO inventory_reservations (reservation_id, order_id)
 VALUES ('d1-insufficient', 3);
+
+INSERT INTO coupons (code, active, uses, max_uses, min_total)
+VALUES ('ONCE', 1, 0, 1, 100);
+INSERT INTO orders (id, order_no, subtotal, coupon_code)
+VALUES (4, 'D1-COUPON-1', 150, 'ONCE');
+INSERT INTO coupon_redemptions (order_id, coupon_code)
+VALUES (4, 'ONCE');
+INSERT INTO d1_test_assertions
+SELECT 'coupon use increments once with redemption',
+       CASE WHEN (SELECT uses FROM coupons WHERE code = 'ONCE') = 1 THEN 1 ELSE 0 END;
+INSERT INTO orders (id, order_no, subtotal, coupon_code)
+VALUES (5, 'D1-COUPON-2', 150, 'ONCE');

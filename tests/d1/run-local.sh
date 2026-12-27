@@ -28,4 +28,23 @@ if run_d1 --command "INSERT INTO inventory_reservation_items (reservation_id, va
 fi
 
 run_d1 --command "INSERT INTO d1_test_assertions SELECT 'failed reservation leaves stock and ledger unchanged', CASE WHEN (SELECT stock FROM variants WHERE id = 2) = 0 AND NOT EXISTS (SELECT 1 FROM inventory_reservation_items WHERE reservation_id = 'd1-insufficient') THEN 1 ELSE 0 END"
+
+if run_d1 --command "INSERT INTO coupon_redemptions (order_id, coupon_code) VALUES (5, 'ONCE')"; then
+  echo "Expected the local D1 coupon usage guard to reject the second redemption." >&2
+  exit 1
+fi
+
+if run_d1 --command "UPDATE orders SET status = 'confirmed' WHERE id = 4"; then
+  echo "Expected the local D1 order guard to reject confirmation without a committed reservation." >&2
+  exit 1
+fi
+
+if run_d1 --command "UPDATE orders SET status = 'cancelled' WHERE id = 3"; then
+  echo "Expected the local D1 order guard to reject cancellation while stock remains reserved." >&2
+  exit 1
+fi
+
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'coupon cap rejects duplicate redemption', CASE WHEN (SELECT uses FROM coupons WHERE code = 'ONCE') = 1 AND (SELECT COUNT(*) FROM coupon_redemptions WHERE coupon_code = 'ONCE') = 1 THEN 1 ELSE 0 END"
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'order guard rejects confirmation without reservation', CASE WHEN (SELECT status FROM orders WHERE id = 4) = 'pending' THEN 1 ELSE 0 END"
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'order guard rejects cancellation before release', CASE WHEN (SELECT status FROM orders WHERE id = 3) = 'pending' THEN 1 ELSE 0 END"
 run_d1 --command "SELECT name, passed FROM d1_test_assertions ORDER BY name"
