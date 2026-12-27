@@ -9,6 +9,9 @@ BEGIN
     WHERE id = OLD.order_id AND status = 'pending'
   );
 
+  SELECT RAISE(ABORT, 'inventory_reservation_expired')
+  WHERE NEW.expires_at IS NOT NULL AND datetime(NEW.expires_at) <= datetime('now');
+
   SELECT RAISE(ABORT, 'inventory_commit_not_authorized')
   WHERE NOT (
     (NEW.transition_reason = 'zero_total' AND EXISTS (

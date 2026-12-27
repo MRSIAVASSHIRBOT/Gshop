@@ -1767,7 +1767,7 @@ function openCheckout({ subtotal, discount, coupon }) {
       <ul class="checkout-order-summary__items">
         ${state.cart.map(item => '<li><span class="checkout-order-summary__name">' + esc(item.name) + '<small>' + esc(item.color) + ' · ' + esc(item.size) + '</small></span><b>× ' + fmtNum(item.qty) + '</b></li>').join('')}
       </ul>
-      <p class="checkout-order-summary__hint">موجودی و قیمت نهایی هر تنوع هنگام ثبت سفارش در سرور دوباره بررسی می‌شود.</p>
+      <p class="checkout-order-summary__hint">موجودی و قیمت نهایی هنگام ثبت سفارش دوباره بررسی می‌شود. موجودی سفارش ثبت‌شده تا ۶۰ دقیقه رزرو می‌ماند؛ پس از پایان مهلت، سفارش پرداخت‌نشده لغو و موجودی آزاد می‌شود.</p>
     </section>
     <div class="checkout-shipping-note" role="note">🚚 هزینهٔ ارسال بر اساس استان مقصد محاسبه می‌شود و مبلغ نهایی در همین صفحه به‌روزرسانی خواهد شد.</div>
     <div class="ctotals" style="margin-top:20px">
