@@ -760,7 +760,15 @@ export default {
             env.DB.prepare("UPDATE orders SET status = 'confirmed', updated_at = datetime('now') WHERE order_no = ? AND status = 'pending'").bind(orderNo)
           );
         }
-        await env.DB.batch(reservationStatements);
+        try {
+          await env.DB.batch(reservationStatements);
+        } catch (error) {
+          const reason = String(error?.message || "");
+          if (/inventory_insufficient_stock|inventory_reservation_not_active|coupon_not_available/.test(reason)) {
+            return jsonResponse({ error: "موجودی یا ظرفیت کد تخفیف هنگام ثبت سفارش تغییر کرد؛ سبد را تازه‌سازی کنید" }, 409, env, request);
+          }
+          throw error;
+        }
         ctx.waitUntil(sendTelegramMessage(env, generateTelegramOrderMessage({ orderNo, name, phone, province, city, postal: postalCode, address, subtotal, discount, couponCode: appliedCoupon, shipping: shippingCost, total, totalQty: verifiedItems.reduce((sum, i) => sum + i.qty, 0), date: orderDate }, verifiedItems)).catch(() => {}));
         return jsonResponse({ ok: true, orderNo, subtotal, discount, shipping: shippingCost, total, items: verifiedItems, paymentEnabled: total > 0 && (!!env.ZIBAL_MERCHANT || !!env.DIGIPAY_CLIENT_ID) }, 200, env, request);
       }
