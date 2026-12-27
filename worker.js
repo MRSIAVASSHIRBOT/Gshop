@@ -548,6 +548,23 @@ async function applyStockChange(env, orderId, direction) {
   await env.DB.batch(statements);
 }
 
+async function releasePendingOrderReservation(env, orderNo, reason) {
+  const reservation = await env.DB.prepare(
+    "SELECT state FROM inventory_reservations WHERE reservation_id = ?"
+  ).bind(orderNo).first();
+  if (!reservation || reservation.state !== "reserved") return false;
+
+  await env.DB.batch([
+    env.DB.prepare(
+      "UPDATE inventory_reservations SET state='released', transition_reason=?, updated_at=datetime('now') WHERE reservation_id = ? AND state='reserved'"
+    ).bind(reason, orderNo),
+    env.DB.prepare(
+      "UPDATE orders SET status='cancelled', updated_at=datetime('now') WHERE order_no = ? AND status='pending'"
+    ).bind(orderNo)
+  ]);
+  return true;
+}
+
 // ==========================================
 // 7. Main Fetch Handler
 // ==========================================
@@ -772,7 +789,13 @@ export default {
         if (previousPayment?.status === "review") return jsonResponse({ error: "پرداخت قبلی نیازمند بررسی مدیر است" }, 409, env, request);
         const zibalReq = await fetch(URL_ZIBAL_REQ, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ merchant: env.ZIBAL_MERCHANT, amount: Math.round(order.total * 10), callbackUrl: `${url.origin}/api/payment/verify`, description: `سفارش ${orderNo}`, orderId: orderNo, mobile: order.phone }) });
         const zibalRes = await zibalReq.json();
-        if (zibalRes.result !== 100) return jsonResponse({ error: `خطا: ${zibalRes.message || zibalRes.result}` }, 500, env, request);
+        if (zibalRes.result !== 100) {
+          await releasePendingOrderReservation(env, orderNo, "zibal_request_rejected");
+          return jsonResponse({ error: `خطا: ${zibalRes.message || zibalRes.result}` }, 502, env, request);
+        }
+        if (!zibalRes.trackId || !/^[0-9]{1,32}$/.test(String(zibalRes.trackId))) {
+          return jsonResponse({ error: "شناسه پرداخت زیبال معتبر نیست؛ سفارش برای بررسی حفظ شد" }, 502, env, request);
+        }
         const trackId = String(zibalRes.trackId);
         await env.DB.prepare("INSERT OR REPLACE INTO payments (track_id, order_no, amount, status, created_at) VALUES (?, ?, ?, 'pending', datetime('now'))").bind(trackId, orderNo, order.total).run();
         return jsonResponse({ ok: true, paymentUrl: URL_ZIBAL_START + trackId }, 200, env, request);
@@ -847,7 +870,10 @@ export default {
           const accessToken = await getDigipayAccessToken(env);
           const ticketReq = await fetch(URL_DIGIPAY_TICKET, { method: "POST", headers: { "Content-Type": "application/json", "Authorization": `Bearer ${accessToken}`, "Agent": "WEB", "Digipay-Version": "2022-02-02" }, body: JSON.stringify({ amount: Math.round(order.total * 10), cellNumber: order.phone, providerId: orderNo, callbackUrl: `${url.origin}/api/payment/digipay/verify` }) });
           const ticketRes = await readDigipayJsonResponse(ticketReq);
-          if (!ticketRes.result || ticketRes.result.status !== 0) throw new Error("خطا در ایجاد تیکت دیجی‌پی");
+          if (!ticketRes.result || ticketRes.result.status !== 0) {
+            await releasePendingOrderReservation(env, orderNo, "digipay_ticket_rejected");
+            return jsonResponse({ error: "دیجی‌پی درخواست ساخت تیکت را نپذیرفت؛ رزرو موجودی آزاد شد" }, 502, env, request);
+          }
           const trackId = ticketRes.ticket || ticketRes.trackingCode;
           if (!trackId) throw new Error("کد رهگیری از دیجی‌پی دریافت نشد");
           await env.DB.prepare("INSERT OR REPLACE INTO payments (track_id, order_no, amount, status, created_at) VALUES (?, ?, ?, 'pending', datetime('now'))").bind(trackId, orderNo, order.total).run();
