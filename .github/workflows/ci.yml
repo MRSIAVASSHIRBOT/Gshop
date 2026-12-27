@@ -32,3 +32,5 @@ jobs:
         run: npm test
       - name: Test inventory reservation migration on SQLite
         run: python3 -m unittest discover -s tests -p 'test_*.py' -v
+      - name: Test migration on local Cloudflare D1
+        run: bash tests/d1/run-local.sh
