@@ -1782,17 +1782,13 @@ function openCheckout({ subtotal, discount, coupon }) {
       </div>
     ` : ''}
     <div class="field"><label for="ckName">نام و نام خانوادگی *</label><input type="text" id="ckName" placeholder="مثلاً علی محمدی" value="${esc(saved.name || '')}" autocomplete="name" aria-describedby="ckErr" required aria-required="true"></div>
-    <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
-      <div class="field"><label for="ckPhone">شماره موبایل *</label><input type="tel" id="ckPhone" placeholder="۰۹۱۲۱۲۳۴۵۶۷" value="${esc(saved.phone || '')}" inputmode="tel" autocomplete="tel" aria-describedby="ckErr" required aria-required="true"></div>
-      <div class="field"><label for="ckEmail">ایمیل (اختیاری)</label><input type="email" id="ckEmail" placeholder="name@mail.com" value="${esc(saved.email || '')}" autocomplete="email" aria-describedby="ckErr"></div>
-    </div>
+    <div class="field"><label for="ckPhone">شماره موبایل *</label><input type="tel" id="ckPhone" placeholder="۰۹۱۲۱۲۳۴۵۶۷" value="${esc(saved.phone || '')}" inputmode="tel" autocomplete="tel" aria-describedby="ckErr" required aria-required="true"></div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
       <div class="field"><label for="ckProvince">استان *</label><select id="ckProvince" autocomplete="address-level1" aria-describedby="ckErr" required aria-required="true"><option value="">انتخاب کنید...</option>${IRAN_PROVINCES.map(p => `<option value="${esc(p)}" ${p === initProvince ? 'selected' : ''}>${esc(p)}</option>`).join('')}</select></div>
       <div class="field"><label for="ckCity">شهر *</label><input type="text" id="ckCity" placeholder="مثلاً تهران" value="${esc(saved.city || '')}" autocomplete="address-level2" aria-describedby="ckErr" required aria-required="true"></div>
     </div>
     <div class="field"><label for="ckPostal">کد پستی (۱۰ رقم) *</label><input type="text" id="ckPostal" placeholder="۱۲۳۴۵۶۷۸۹۰" value="${esc(saved.postal || '')}" inputmode="numeric" maxlength="10" autocomplete="postal-code" aria-describedby="ckErr" required aria-required="true"></div>
     <div class="field"><label for="ckAddress">آدرس کامل *</label><textarea id="ckAddress" placeholder="خیابان، کوچه، پلاک، واحد..." autocomplete="street-address" aria-describedby="ckErr" required aria-required="true">${esc(saved.address || '')}</textarea></div>
-    <div class="field"><label>یادداشت (اختیاری)</label><input type="text" id="ckNote" placeholder="مثلاً بسته‌بندی کادویی"></div>
     <label class="save-info-toggle"><input type="checkbox" id="ckSave" ${saved.name ? 'checked' : ''}><span>ذخیره اطلاعات برای خریدهای بعدی</span></label>
     <input type="text" id="ckWebsite" style="display:none" tabindex="-1" autocomplete="off" aria-hidden="true">
     <section class="checkout-order-summary" aria-labelledby="checkoutOrderSummaryTitle">
@@ -1830,7 +1826,7 @@ function openCheckout({ subtotal, discount, coupon }) {
   }
 
   $('#ckProvince').onchange = updateShippingOnly;
-  const checkoutFields = ['#ckName','#ckPhone','#ckEmail','#ckProvince','#ckCity','#ckPostal','#ckAddress'];
+  const checkoutFields = ['#ckName','#ckPhone','#ckProvince','#ckCity','#ckPostal','#ckAddress'];
   checkoutFields.forEach(selector => {
     const field = $(selector);
     field?.addEventListener('input', () => {
@@ -1849,7 +1845,6 @@ function openCheckout({ subtotal, discount, coupon }) {
     $('#useSaved').onclick = () => {
       $('#ckName').value = saved.name || '';
       $('#ckPhone').value = saved.phone || '';
-      $('#ckEmail').value = saved.email || '';
       $('#ckProvince').value = saved.province || '';
       $('#ckCity').value = saved.city || '';
       $('#ckPostal').value = saved.postal || '';
@@ -1862,12 +1857,10 @@ function openCheckout({ subtotal, discount, coupon }) {
   $('#ckSubmit').onclick = async () => {
     const name = $('#ckName').value.trim();
     const phone = $('#ckPhone').value.trim();
-    const email = $('#ckEmail').value.trim();
     const province = $('#ckProvince').value;
     const city = $('#ckCity').value.trim();
     const postal = $('#ckPostal').value.trim();
     const address = $('#ckAddress').value.trim();
-    const note = $('#ckNote').value.trim();
     const website = $('#ckWebsite').value;
     const shouldSave = $('#ckSave').checked;
 
@@ -1878,7 +1871,6 @@ function openCheckout({ subtotal, discount, coupon }) {
     if (!name || name.length < 3) return showErr('نام و نام خانوادگی را کامل وارد کنید', '#ckName');
     const pd = normalizeDigits(phone).replace(/\D/g, '');
     if (!isMobile(pd)) return showErr('شماره موبایل باید با ۰۹ شروع شود و ۱۱ رقم باشد', '#ckPhone');
-    if (email && !isEmail(email)) return showErr('ایمیل نامعتبر است', '#ckEmail');
     if (!province) return showErr('استان را انتخاب کنید', '#ckProvince');
     if (!city || city.length < 2) return showErr('نام شهر را وارد کنید', '#ckCity');
     const pcd = normalizeDigits(postal).replace(/\D/g, '');
@@ -1894,12 +1886,12 @@ function openCheckout({ subtotal, discount, coupon }) {
       const r = await api('/api/orders', {
         method: 'POST',
         body: JSON.stringify({
-          name, phone: pd, email, province, city,
-          postal_code: pcd, address, note, website,
+          name, phone: pd, province, city,
+          postal_code: pcd, address, website,
           items, couponCode: coupon?.code || null,
         }),
       });
-      if (shouldSave) saveUserInfo({ name, phone: pd, email, province, city, postal: pcd, address });
+      if (shouldSave) saveUserInfo({ name, phone: pd, province, city, postal: pcd, address });
       addMyOrder({ orderNo: r.orderNo, total: r.total, items: r.items || state.cart });
       showSuccess(r, { name, phone: pd, province, city, postal: pcd, address, total: r.total, discount, coupon });
     } catch (e) {
