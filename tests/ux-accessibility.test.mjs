@@ -182,3 +182,11 @@ test("admin entry is kept out of the customer primary navigation",()=>{
   assert.doesNotMatch(nav,/id="openAdmin"/);
   assert.match(html,/class="foot__admin-link" id="openAdmin"/);
 });
+
+test("offline banner reflects real API health rather than navigator.onLine hints",()=>{
+  assert.match(app,/fetch\('\/api\/health'/);
+  assert.match(app,/cache: 'no-store'/);
+  assert.match(app,/health\?\.ok === true/);
+  assert.doesNotMatch(app,/classList\.toggle\('on', !navigator\.onLine\)/);
+  assert.match(html,/ارتباط با سرور برقرار نیست/);
+});
