@@ -22,12 +22,14 @@ INSERT INTO d1_test_assertions
 SELECT 'release restores stock exactly once',
        CASE WHEN (SELECT stock FROM variants WHERE id = 3) = 1 THEN 1 ELSE 0 END;
 
-INSERT INTO orders (id, order_no) VALUES (2, 'D1-TEST-2');
+INSERT INTO orders (id, order_no, total) VALUES (2, 'D1-TEST-2', 100);
+INSERT INTO payments (track_id, order_no, amount, status)
+VALUES ('d1-payment', 'D1-TEST-2', 100, 'verified');
 INSERT INTO inventory_reservations (reservation_id, order_id)
 VALUES ('d1-restock', 2);
 INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
 VALUES ('d1-restock', 3, 1);
-UPDATE inventory_reservations SET state = 'committed'
+UPDATE inventory_reservations SET state = 'committed', transition_reason = 'payment_verified'
 WHERE reservation_id = 'd1-restock';
 
 INSERT INTO d1_test_assertions
