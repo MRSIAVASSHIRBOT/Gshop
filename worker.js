@@ -715,13 +715,13 @@ export default {
         let subtotal = 0; const verifiedItems = [];
         for (const item of normalizedItems) {
           const { productId, qty, color, size } = item;
-          const variant = await env.DB.prepare("SELECT stock, extra_price FROM variants WHERE product_id = ? AND color = ? AND size = ?").bind(productId, color, size).first();
+          const variant = await env.DB.prepare("SELECT id, stock, extra_price FROM variants WHERE product_id = ? AND color = ? AND size = ?").bind(productId, color, size).first();
           if (!variant || variant.stock < qty) return jsonResponse({ error: `موجودی محصول «${item.name || "انتخاب‌شده"}» کافی نیست` }, 400, env, request);
           const product = await env.DB.prepare("SELECT name, price FROM products WHERE id = ? AND active = 1").bind(productId).first();
           if (!product) return jsonResponse({ error: "یکی از محصولات نامعتبر است" }, 400, env, request);
           const realPrice = product.price + (variant.extra_price || 0);
           subtotal += realPrice * qty;
-          verifiedItems.push({ productId, name: product.name, color, size, qty, price: realPrice });
+          verifiedItems.push({ productId, variantId: variant.id, name: product.name, color, size, qty, price: realPrice });
         }
         let discount = 0, appliedCoupon = null;
         if (couponCode) {
@@ -742,12 +742,20 @@ export default {
           else shippingCost = parseInt(settings.shipping_other) || 55000;
         }
         const total = afterDiscount + shippingCost, orderNo = generateOrderNumber(), orderDate = new Date().toLocaleString("fa-IR");
-        const orderInsert = await env.DB.prepare(`INSERT INTO orders (order_no, name, phone, email, address, city, postal_code, note, subtotal, discount, shipping, coupon_code, total, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`).bind(orderNo, name, phone, email, `${province} - ${city} - ${address}`, city, postalCode, note, subtotal, discount, shippingCost, appliedCoupon, total).run();
-        const orderId = orderInsert.meta.last_row_id;
-        const itemStatements = verifiedItems.map(item => env.DB.prepare("INSERT INTO order_items (order_id, product_id, name, color, size, qty, price) VALUES (?, ?, ?, ?, ?, ?, ?)").bind(orderId, item.productId, item.name, item.color, item.size, item.qty, item.price));
-        await env.DB.batch(itemStatements);
+        const reservationStatements = [
+          env.DB.prepare(`INSERT INTO orders (order_no, name, phone, email, address, city, postal_code, note, subtotal, discount, shipping, coupon_code, total, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`).bind(orderNo, name, phone, email, `${province} - ${city} - ${address}`, city, postalCode, note, subtotal, discount, shippingCost, appliedCoupon, total),
+          ...verifiedItems.map(item => env.DB.prepare("INSERT INTO order_items (order_id, product_id, name, color, size, qty, price) SELECT id, ?, ?, ?, ?, ?, ? FROM orders WHERE order_no = ?").bind(item.productId, item.name, item.color, item.size, item.qty, item.price, orderNo)),
+          env.DB.prepare("INSERT INTO inventory_reservations (reservation_id, order_id) SELECT ?, id FROM orders WHERE order_no = ?").bind(orderNo, orderNo),
+          ...verifiedItems.map(item => env.DB.prepare("INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity) VALUES (?, ?, ?)").bind(orderNo, item.variantId, item.qty))
+        ];
+        if (total === 0) {
+          reservationStatements.push(
+            env.DB.prepare("UPDATE inventory_reservations SET state = 'committed', transition_reason = 'zero_total', updated_at = datetime('now') WHERE reservation_id = ? AND state = 'reserved'").bind(orderNo),
+            env.DB.prepare("UPDATE orders SET status = 'confirmed', updated_at = datetime('now') WHERE order_no = ? AND status = 'pending'").bind(orderNo)
+          );
+        }
+        await env.DB.batch(reservationStatements);
         ctx.waitUntil(sendTelegramMessage(env, generateTelegramOrderMessage({ orderNo, name, phone, province, city, postal: postalCode, address, subtotal, discount, couponCode: appliedCoupon, shipping: shippingCost, total, totalQty: verifiedItems.reduce((sum, i) => sum + i.qty, 0), date: orderDate }, verifiedItems)).catch(() => {}));
-        if (total === 0) { await env.DB.prepare("UPDATE orders SET status = 'confirmed' WHERE order_no = ?").bind(orderNo).run(); await applyStockChange(env, orderId, "decrement"); }
         return jsonResponse({ ok: true, orderNo, subtotal, discount, shipping: shippingCost, total, items: verifiedItems, paymentEnabled: total > 0 && (!!env.ZIBAL_MERCHANT || !!env.DIGIPAY_CLIENT_ID) }, 200, env, request);
       }
 
