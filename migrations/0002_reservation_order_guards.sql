@@ -55,3 +55,57 @@ BEGIN
     WHERE order_id = OLD.id AND state <> 'restocked'
   );
 END;
+
+CREATE TABLE coupon_redemptions (
+  id INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id INTEGER NOT NULL UNIQUE,
+  coupon_code TEXT NOT NULL,
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX idx_coupon_redemptions_code
+  ON coupon_redemptions(coupon_code);
+
+CREATE TRIGGER coupon_redemptions_validate_and_increment
+BEFORE INSERT ON coupon_redemptions
+BEGIN
+  SELECT RAISE(ABORT, 'coupon_not_available')
+  WHERE NOT EXISTS (
+    SELECT 1
+    FROM coupons c
+    INNER JOIN orders o ON o.id = NEW.order_id
+    WHERE c.code = NEW.coupon_code
+      AND c.active = 1
+      AND (c.max_uses IS NULL OR c.uses < c.max_uses)
+      AND (c.expires_at IS NULL OR datetime(c.expires_at) >= datetime('now'))
+      AND (c.min_total IS NULL OR c.min_total <= o.subtotal)
+      AND o.coupon_code = NEW.coupon_code
+  );
+
+  UPDATE coupons SET uses = uses + 1
+  WHERE code = NEW.coupon_code;
+END;
+
+CREATE TRIGGER coupon_redemptions_immutable_update
+BEFORE UPDATE ON coupon_redemptions
+BEGIN
+  SELECT RAISE(ABORT, 'coupon_redemptions_immutable');
+END;
+
+CREATE TRIGGER coupon_redemptions_immutable_delete
+BEFORE DELETE ON coupon_redemptions
+BEGIN
+  SELECT RAISE(ABORT, 'coupon_redemptions_immutable');
+END;
+
+CREATE TRIGGER variants_prevent_delete_with_active_reservation
+BEFORE DELETE ON variants
+WHEN EXISTS (
+  SELECT 1
+  FROM inventory_reservation_items ri
+  INNER JOIN inventory_reservations r ON r.reservation_id = ri.reservation_id
+  WHERE ri.variant_id = OLD.id AND r.state IN ('reserved', 'committed')
+)
+BEGIN
+  SELECT RAISE(ABORT, 'variant_has_inventory_reservation');
+END;

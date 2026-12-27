@@ -536,24 +536,15 @@ function getVariantStockMap(variants) {
 }
 
 async function applyStockChange(env, orderId, direction) {
+  if (direction !== "increment") throw new Error("Direct inventory decrements are disabled; use a reservation");
   const { results: items } = await env.DB.prepare(
     "SELECT product_id, color, size, qty FROM order_items WHERE order_id = ?"
   ).bind(orderId).all();
 
   if (!items.length) return;
-
-  const statements = items.map(item => {
-    if (direction === "decrement") {
-      return env.DB.prepare(
-        "UPDATE variants SET stock = MAX(0, stock - ?) WHERE product_id = ? AND color = ? AND size = ?"
-      ).bind(item.qty, item.product_id, item.color, item.size);
-    } else {
-      return env.DB.prepare(
-        "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
-      ).bind(item.qty, item.product_id, item.color, item.size);
-    }
-  });
-
+  const statements = items.map(item => env.DB.prepare(
+    "UPDATE variants SET stock = stock + ? WHERE product_id = ? AND color = ? AND size = ?"
+  ).bind(item.qty, item.product_id, item.color, item.size));
   await env.DB.batch(statements);
 }
 
@@ -727,11 +718,8 @@ export default {
         if (couponCode) {
           const coupon = await env.DB.prepare("SELECT * FROM coupons WHERE code = ? AND active = 1").bind(couponCode).first();
           if (coupon && (!coupon.expires_at || new Date(coupon.expires_at) >= new Date()) && (!coupon.min_total || subtotal >= coupon.min_total)) {
-            const updateResult = await env.DB.prepare("UPDATE coupons SET uses = uses + 1 WHERE code = ? AND active = 1 AND (max_uses IS NULL OR uses < max_uses)").bind(couponCode).run();
-            if (updateResult.meta.changes > 0) {
-              appliedCoupon = coupon.code;
-              discount = coupon.type === "percent" ? Math.min(Math.round(subtotal * coupon.value / 100), subtotal) : Math.min(coupon.value, subtotal);
-            } else { return jsonResponse({ error: "ظرفیت کد تخفیف تکمیل شده است" }, 400, env, request); }
+            appliedCoupon = coupon.code;
+            discount = coupon.type === "percent" ? Math.min(Math.round(subtotal * coupon.value / 100), subtotal) : Math.min(coupon.value, subtotal);
           }
         }
         const settings = await getSettings(env), afterDiscount = Math.max(0, subtotal - discount);
@@ -744,6 +732,7 @@ export default {
         const total = afterDiscount + shippingCost, orderNo = generateOrderNumber(), orderDate = new Date().toLocaleString("fa-IR");
         const reservationStatements = [
           env.DB.prepare(`INSERT INTO orders (order_no, name, phone, email, address, city, postal_code, note, subtotal, discount, shipping, coupon_code, total, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending', datetime('now'))`).bind(orderNo, name, phone, email, `${province} - ${city} - ${address}`, city, postalCode, note, subtotal, discount, shippingCost, appliedCoupon, total),
+          ...(appliedCoupon ? [env.DB.prepare("INSERT INTO coupon_redemptions (order_id, coupon_code) SELECT id, ? FROM orders WHERE order_no = ?").bind(appliedCoupon, orderNo)] : []),
           ...verifiedItems.map(item => env.DB.prepare("INSERT INTO order_items (order_id, product_id, name, color, size, qty, price) SELECT id, ?, ?, ?, ?, ?, ? FROM orders WHERE order_no = ?").bind(item.productId, item.name, item.color, item.size, item.qty, item.price, orderNo)),
           env.DB.prepare("INSERT INTO inventory_reservations (reservation_id, order_id) SELECT ?, id FROM orders WHERE order_no = ?").bind(orderNo, orderNo),
           ...verifiedItems.map(item => env.DB.prepare("INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity) VALUES (?, ?, ?)").bind(orderNo, item.variantId, item.qty))
