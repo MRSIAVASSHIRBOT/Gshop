@@ -6,7 +6,7 @@ const stateDir = process.env.D1_STATE_DIR;
 if (!stateDir) throw new Error("D1_STATE_DIR is required");
 
 const port = 8799;
-const baseUrl = \`http://127.0.0.1:\${port}\`;
+const baseUrl = "http://127.0.0.1:" + port;
 const child = spawn("npx", [
   "--yes", "wrangler@4.177.0", "dev",
   "--local",
@@ -23,9 +23,9 @@ child.stderr.on("data", chunk => { output += chunk.toString(); });
 try {
   let ready = false;
   for (let attempt = 0; attempt < 120; attempt++) {
-    if (child.exitCode !== null) throw new Error(\`Wrangler exited before ready:\\n\${output}\`);
+    if (child.exitCode !== null) throw new Error("Wrangler exited before ready:\n" + output);
     try {
-      const response = await fetch(\`\${baseUrl}/api/health\`);
+      const response = await fetch(baseUrl + "/api/health");
       if (response.ok) {
         ready = true;
         break;
@@ -33,7 +33,7 @@ try {
     } catch {}
     await delay(500);
   }
-  if (!ready) throw new Error(\`Local Worker did not become ready:\\n\${output}\`);
+  if (!ready) throw new Error("Local Worker did not become ready:\n" + output);
 
   const payload = {
     name: "مشتری آزمایشی",
@@ -47,12 +47,12 @@ try {
   };
 
   const responses = await Promise.all([
-    fetch(\`\${baseUrl}/api/orders\`, {
+    fetch(baseUrl + "/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
     }),
-    fetch(\`\${baseUrl}/api/orders\`, {
+    fetch(baseUrl + "/api/orders", {
       method: "POST",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify(payload)
@@ -63,7 +63,7 @@ try {
   assert.equal(responses.filter(response => response.status === 200).length, 1);
   assert.equal(responses.filter(response => [400, 409].includes(response.status)).length, 1);
   assert.ok(bodies.some(body => body.ok === true));
-  console.log("Local Worker + D1 concurrent checkout integration passed.");
+  process.stdout.write("Local Worker + D1 concurrent checkout integration passed.\n");
 } finally {
   child.kill("SIGTERM");
   await Promise.race([
