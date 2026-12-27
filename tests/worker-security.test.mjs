@@ -584,3 +584,23 @@ test("preserves explicit origins when a wildcard is also configured", () => {
   assert.equal(getCorsHeaders(trusted, env)["Access-Control-Allow-Origin"], "https://shop.example.test");
   assert.equal(getCorsHeaders(attacker, env)["Access-Control-Allow-Origin"], undefined);
 });
+
+
+test("shipped orders cannot be cancelled before a verified return workflow", () => {
+  assert.equal(canTransitionOrderStatus("pending", "cancelled"), true);
+  assert.equal(canTransitionOrderStatus("confirmed", "cancelled"), true);
+  assert.equal(canTransitionOrderStatus("shipped", "cancelled"), false);
+  assert.equal(canTransitionOrderStatus("delivered", "cancelled"), false);
+});
+
+test("admin hard-delete endpoint is disabled to preserve payment and inventory history", async () => {
+  const { readFileSync } = await import("node:fs");
+  const source = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
+  const routeStart = source.indexOf('method === "DELETE"', source.indexOf('path.split("/").pop()'));
+  assert.ok(routeStart >= 0);
+  const route = source.slice(routeStart, source.indexOf('if (path === "/api/admin/stock"', routeStart));
+  assert.match(route, /return jsonResponse\(\{ error:/);
+  assert.match(route, /}, 409, env, request\)/);
+  assert.doesNotMatch(route, /DELETE FROM (?:orders|order_items|order_notes|payments)/);
+  assert.doesNotMatch(route, /applyStockChange\(env, order\.id, "increment"\)/);
+});
