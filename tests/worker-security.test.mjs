@@ -596,7 +596,7 @@ test("shipped orders cannot be cancelled before a verified return workflow", () 
 test("admin hard-delete endpoint is disabled to preserve payment and inventory history", async () => {
   const { readFileSync } = await import("node:fs");
   const source = readFileSync(new URL("../worker.js", import.meta.url), "utf8");
-  const routeStart = source.indexOf('method === "DELETE"', source.indexOf('path.split("/").pop()'));
+  const routeStart = source.indexOf('const order = await env.DB.prepare("SELECT id FROM orders WHERE order_no = ?")');
   assert.ok(routeStart >= 0);
   const route = source.slice(routeStart, source.indexOf('if (path === "/api/admin/stock"', routeStart));
   assert.match(route, /return jsonResponse\(\{ error:/);
