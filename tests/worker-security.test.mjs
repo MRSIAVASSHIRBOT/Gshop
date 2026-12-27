@@ -683,7 +683,7 @@ test("confirmed Zibal verification failure is terminal but not a paid order", as
             if (sql.includes("SELECT * FROM payments WHERE track_id = ?")) {
               return { track_id: "123456789", order_no: "GS-ZIBAL-1", amount: 250000, status: "pending" };
             }
-            if (sql.includes("SELECT state FROM inventory_reservations")) return { state: "reserved" };
+            if (sql.includes("SELECT state, CASE WHEN expires_at")) return { state: "reserved", expired: 0 };
             return null;
           },
           async run() {

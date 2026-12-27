@@ -36,7 +36,8 @@ test("product cards show category and only render ratings when review count exis
 test("checkout shows an escaped order review and authoritative server validation note",()=>{
   assert.match(app,/class="checkout-order-summary"/);
   assert.match(app,/checkout-order-summary__items/);
-  assert.match(app,/موجودی و قیمت نهایی هر تنوع هنگام ثبت سفارش در سرور دوباره بررسی می‌شود/);
+  assert.match(app,/موجودی و قیمت نهایی هنگام ثبت سفارش دوباره بررسی می‌شود/);
+  assert.match(app,/تا ۶۰ دقیقه رزرو می‌ماند/);
   assert.match(app,/checkout-shipping-note/);
 });
 test("checkout validation errors clear when the customer corrects a field",()=>{
