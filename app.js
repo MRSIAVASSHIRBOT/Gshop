@@ -196,7 +196,7 @@ const isPostal = (p) => /^\d{10}$/.test(normalizeDigits(p).replace(/\D/g, ''));
     .toast{animation:toastSlideIn .4s var(--spring)}
     @keyframes toastSlideIn{from{transform:translateX(120%);opacity:0}to{transform:translateX(0);opacity:1}}
     .pcard__recent{position:absolute;top:14px;left:60px;padding:4px 10px;border-radius:100px;background:rgba(0,0,0,.7);backdrop-filter:blur(10px);color:#fff;font-size:10px;font-weight:600;z-index:3;pointer-events:none}
-    .pcard:focus-visible{outline:2px solid var(--lime);outline-offset:4px}
+    .pcard:focus-visible{outline:2px solid var(--lime);outline-offset:4px}; .pcard__img--unavailable{display:grid;place-items:center;background:linear-gradient(145deg,var(--ink-2),var(--ink-1))}.pcard__img--unavailable::after{content:'تصویر فعلاً در دسترس نیست';padding:12px;color:var(--dim);font-size:12px;text-align:center}
   `;
   const style = document.createElement('style');
   style.textContent = css;
@@ -519,33 +519,66 @@ function getVariantsMap(p) {
 async function loadProducts() {
   const grid = $('#grid');
   if (!grid) return;
-  grid.innerHTML = Array(8).fill(0).map(() => `<div class="skeleton skel-card" aria-hidden="true"></div>`).join('');
 
-  try {
-    const { products } = await api('/api/products');
+  const cacheKey = 'gshop_products_cache_v1';
+  const cached = safeGet(cacheKey, null);
+  const cachedProducts = Array.isArray(cached?.products) &&
+    Number.isFinite(Number(cached.savedAt)) &&
+    Date.now() - Number(cached.savedAt) <= 6 * 60 * 60 * 1000
+      ? cached.products
+      : null;
+
+  const renderProducts = (products, syncCart) => {
     state.products = Array.isArray(products) ? products : [];
-
     state.recent = state.recent.filter(id => state.products.some(p => p.id === id));
     saveRecent();
 
-    const removed = [];
-    state.cart = state.cart.filter(item => {
-      const p = state.products.find(x => x.id === item.id);
-      if (!p) { removed.push(item.name); return false; }
-      const v = variantsOf(p).find(x => x.color === item.color && x.size === item.size);
-      if (!v || v.stock <= 0) { removed.push(item.name); return false; }
-      if (item.qty > v.stock) item.qty = v.stock;
-      return true;
-    });
-    if (removed.length) { saveCart(); toast(`${removed.length} محصول ناموجود از سبد حذف شد`, 'err', 4500); }
+    if (syncCart) {
+      const removed = [];
+      state.cart = state.cart.filter(item => {
+        const p = state.products.find(x => x.id === item.id);
+        if (!p) { removed.push(item.name); return false; }
+        const v = variantsOf(p).find(x => x.color === item.color && x.size === item.size);
+        if (!v || v.stock <= 0) { removed.push(item.name); return false; }
+        if (item.qty > v.stock) item.qty = v.stock;
+        return true;
+      });
+      if (removed.length) {
+        saveCart();
+        toast(`${removed.length} محصول ناموجود از سبد حذف شد`, 'err', 4500);
+      }
+    }
 
     populateCategories();
     renderStorefrontHero();
     renderGrid();
     renderRecent();
     renderFloatCart();
+  };
+
+  if (cachedProducts?.length) {
+    renderProducts(cachedProducts, false);
+  } else {
+    grid.innerHTML = Array(8).fill(0).map(() => `<div class="skeleton skel-card" aria-hidden="true"></div>`).join('');
+  }
+
+  const controller = new AbortController();
+  const timeoutId = setTimeout(() => controller.abort(), 8000);
+  try {
+    const data = await api('/api/products', { signal: controller.signal }, 0);
+    if (!Array.isArray(data?.products)) throw new Error('پاسخ فهرست محصولات نامعتبر است');
+    renderProducts(data.products, true);
+    safeStore(cacheKey, { savedAt: Date.now(), products: data.products });
   } catch (e) {
-    grid.innerHTML = `<div class="empty-state"><p style="margin-bottom:16px">خطا در بارگذاری محصولات.</p><button class="chip" onclick="loadProducts()">🔄 تلاش دوباره</button></div>`;
+    const count = $('#catalogResultCount');
+    if (cachedProducts?.length) {
+      if (count) count.textContent = `نمایش ${cachedProducts.length.toLocaleString('fa-IR')} محصول ذخیره‌شده؛ موجودی نهایی هنگام ثبت سفارش بررسی می‌شود.`;
+      return;
+    }
+    if (count) count.textContent = 'دریافت محصولات با مشکل روبه‌رو شد.';
+    grid.innerHTML = `<div class="empty-state" role="status"><p style="margin-bottom:16px">فعلاً ارتباط با فهرست محصولات برقرار نشد. صفحه را منتظر نگذار؛ دوباره تلاش کن.</p><button type="button" class="chip" onclick="loadProducts()">🔄 بارگذاری دوبارهٔ محصولات</button></div>`;
+  } finally {
+    clearTimeout(timeoutId);
   }
 }
 window.loadProducts = loadProducts;
@@ -671,7 +704,7 @@ function productCardHTML(p) {
   return `
     <article class="pcard" data-pid="${p.id}">
       <div class="pcard__img">
-        <img src="${esc(p.image || '')}" alt="${esc(p.name)}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.style.opacity='.3'">
+        <img src="${esc(p.image || '')}" alt="${esc(p.name)}" loading="lazy" fetchpriority="low" decoding="async" onerror="this.remove();this.parentElement.classList.add('pcard__img--unavailable')">
         <div class="pcard__badges">${badges}</div>
         <button class="pcard__wish ${isWished ? 'on' : ''}" data-wish="${p.id}" title="افزودن به علاقه‌مندی" aria-label="افزودن به علاقه‌مندی" aria-pressed="${isWished}">
           <svg viewBox="0 0 24 24" fill="${isWished ? 'currentColor' : 'none'}" stroke="currentColor" stroke-width="2">
