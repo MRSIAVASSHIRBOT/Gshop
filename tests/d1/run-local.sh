@@ -18,6 +18,7 @@ run_d1() {
 
 run_d1 --file tests/d1/base-schema.sql
 run_d1 --file migrations/0001_inventory_reservations.sql
+run_d1 --file migrations/0002_reservation_order_guards.sql
 run_d1 --file tests/d1/smoke-test.sql
 
 # This must fail at the database guard; it must not decrement stock or create a ledger item.
