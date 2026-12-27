@@ -302,3 +302,32 @@ a:focus-visible,button:focus-visible,input:focus-visible,select:focus-visible,[t
   border-color:rgba(255,255,255,.16) !important;
   box-shadow:0 12px 30px -22px rgba(0,0,0,.7),inset 0 1px 0 rgba(255,255,255,.12) !important;
 }
+
+
+/* Performance and accessibility guardrails: preserve the design while reducing
+   expensive paint work on small devices and respecting motion preferences. */
+.order-retention-note{
+  display:inline-flex;align-items:center;justify-content:center;gap:6px;
+  min-height:36px;padding:7px 10px;border:1px solid var(--line);
+  border-radius:10px;color:var(--dim);font-size:11px;line-height:1.5;
+  background:color-mix(in srgb,var(--ink-2) 72%,transparent);
+}
+@media(max-width:700px){
+  .aurora__blob{filter:blur(58px);opacity:.42;animation-duration:36s}
+  body::before{opacity:.28}
+  body::after{opacity:.012}
+  .nav,.sec .toolbar{
+    -webkit-backdrop-filter:blur(12px) saturate(135%);
+    backdrop-filter:blur(12px) saturate(135%);
+  }
+}
+@media(prefers-reduced-motion:reduce){
+  html{scroll-behavior:auto!important}
+  *,*::before,*::after{
+    scroll-behavior:auto!important;
+    animation-duration:.01ms!important;
+    animation-iteration-count:1!important;
+    transition-duration:.01ms!important;
+  }
+  .aurora__blob,.ticker__track,.scroll-progress__bar{animation:none!important}
+}
