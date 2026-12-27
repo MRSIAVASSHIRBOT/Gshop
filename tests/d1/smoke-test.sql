@@ -76,3 +76,12 @@ INSERT INTO inventory_reservations (reservation_id, order_id)
 VALUES ('d1-admin-pending-payment', 6);
 INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
 VALUES ('d1-admin-pending-payment', 3, 1);
+
+-- A verified callback must not commit an inventory reservation after its hold deadline.
+INSERT INTO orders (id, order_no, total) VALUES (7, 'D1-EXPIRED-COMMIT', 100);
+INSERT INTO payments (track_id, order_no, amount, status)
+VALUES ('d1-expired-payment', 'D1-EXPIRED-COMMIT', 100, 'verified');
+INSERT INTO inventory_reservations (reservation_id, order_id, expires_at)
+VALUES ('d1-expired-commit', 7, datetime('now', '-1 minute'));
+INSERT INTO inventory_reservation_items (reservation_id, variant_id, quantity)
+VALUES ('d1-expired-commit', 1, 1);

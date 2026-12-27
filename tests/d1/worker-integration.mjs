@@ -9,6 +9,7 @@ const port = 8799;
 const baseUrl = "http://127.0.0.1:" + port;
 const child = spawn("npx", [
   "--yes", "wrangler@4.177.0", "dev",
+  "--test-scheduled",
   "--local",
   "--config", "tests/d1/wrangler.toml",
   "--ip", "127.0.0.1",
@@ -63,7 +64,15 @@ try {
   assert.equal(responses.filter(response => response.status === 200).length, 1);
   assert.equal(responses.filter(response => [400, 409].includes(response.status)).length, 1);
   assert.ok(bodies.some(body => body.ok === true));
-  process.stdout.write("Local Worker + D1 concurrent checkout integration passed.\n");
+
+  const scheduledUrl = new URL(baseUrl + "/cdn-cgi/local/scheduled");
+  scheduledUrl.search = new URLSearchParams({ cron: "*/5 * * * *", format: "json" }).toString();
+  const scheduledResponse = await fetch(scheduledUrl);
+  assert.equal(scheduledResponse.status, 200);
+  const scheduledResult = await scheduledResponse.json();
+  assert.equal(scheduledResult.outcome, "ok");
+
+  process.stdout.write("Local Worker + D1 concurrent checkout and scheduled expiry integration passed.\n");
 } finally {
   const signalGroup = (signal) => {
     try {

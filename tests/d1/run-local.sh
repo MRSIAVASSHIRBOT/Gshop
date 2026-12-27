@@ -20,6 +20,14 @@ run_d1 --file tests/d1/base-schema.sql
 run_d1 --file migrations/0001_inventory_reservations.sql
 run_d1 --file migrations/0002_reservation_order_guards.sql
 run_d1 --file tests/d1/smoke-test.sql
+if run_d1 --command "UPDATE inventory_reservations SET state='committed', transition_reason='payment_verified' WHERE reservation_id = 'd1-expired-commit'"; then
+  echo "Expected the database to reject a payment commit after reservation expiry." >&2
+  exit 1
+fi
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'expired reservation cannot be committed', CASE WHEN (SELECT state FROM inventory_reservations WHERE reservation_id='d1-expired-commit')='reserved' AND (SELECT stock FROM variants WHERE id=1)=4 THEN 1 ELSE 0 END"
+run_d1 --command "UPDATE inventory_reservations SET state='expired', transition_reason='reservation_timeout' WHERE reservation_id='d1-expired-commit' AND state='reserved'"
+run_d1 --command "UPDATE orders SET status='cancelled' WHERE id=7 AND status='pending'"
+run_d1 --command "INSERT INTO d1_test_assertions SELECT 'expired reservation restores stock and permits cancellation', CASE WHEN (SELECT stock FROM variants WHERE id=1)=5 AND (SELECT status FROM orders WHERE id=7)='cancelled' THEN 1 ELSE 0 END"
 if run_d1 --command "UPDATE inventory_reservations SET state='committed', transition_reason='admin_confirmed' WHERE reservation_id = 'd1-admin-pending-payment'"; then
   echo "Expected admin confirmation to be rejected while a payment is pending/review." >&2
   exit 1
